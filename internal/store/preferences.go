@@ -136,9 +136,8 @@ type Preferences struct {
 	// local projects into the account Codex switches to. It is omitted while
 	// off.
 	ShareCodexDesktopProjects bool `json:"shareCodexDesktopProjects,omitempty"`
-	// GeminiQuotaEnabled includes Gemini quota in manual panel refreshes.
-	// The account list has its own manual controls. This Go-only preference
-	// is on by default and written only when turned off.
+	// GeminiQuotaEnabled reads the current Gemini quota on the global refresh
+	// interval. This Go-only preference defaults to on and is only written when off.
 	GeminiQuotaEnabled bool `json:"geminiQuotaEnabled"`
 
 	// extra holds keys this version does not know, written back unchanged so

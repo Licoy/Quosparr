@@ -7,8 +7,8 @@ import (
 )
 
 // Refresh follows the official login and reads the quota of the targeted
-// accounts under the read policy (see quotaGate). Per-account failures are
-// in the outcomes.
+// accounts. Only RefreshScheduled honors the account's rate-limit backoff.
+// Per-account failures are in the outcomes.
 func (m *Module) Refresh(ctx context.Context, target RefreshTarget) RefreshReport {
 	started := m.now()
 	if err := m.acquire(ctx); err != nil {
@@ -42,7 +42,7 @@ func (m *Module) Sync(ctx context.Context) error {
 
 func refreshAccountIDs(target RefreshTarget, state AccountState) []string {
 	switch target.Kind {
-	case RefreshCurrent:
+	case RefreshCurrent, RefreshScheduled:
 		if state.CurrentAccountID != "" {
 			return []string{state.CurrentAccountID}
 		}
@@ -61,7 +61,7 @@ func refreshAccountIDs(target RefreshTarget, state AccountState) []string {
 
 func refreshFailureAccountID(target RefreshTarget) string {
 	switch target.Kind {
-	case RefreshCurrent:
+	case RefreshCurrent, RefreshScheduled:
 		return "current"
 	case RefreshAccount:
 		return target.ID
@@ -87,10 +87,12 @@ func (m *Module) refreshAccount(ctx context.Context, id string, target RefreshTa
 		return RefreshOutcome{AccountID: id, Err: &AccountNotFoundError{ID: id}}
 	}
 	retained := len(account.CachedQuota) > 0
-	if err := m.quotaGate(ctx, account, target); err != nil {
-		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+	if target == RefreshScheduled {
+		if wait := m.throttle.Wait(id, m.now()); wait > 0 {
+			err := &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
+			return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+		}
 	}
-	m.throttle.Attempted(id, m.now())
 	snapshot, err := m.readQuota(ctx, id, id == index.CurrentAccountID)
 	if err != nil {
 		return m.refreshFailure(ctx, id, err, retained)
@@ -107,35 +109,6 @@ func (m *Module) refreshAccount(ctx context.Context, id string, target RefreshTa
 	}
 	m.throttle.Succeeded(id)
 	return RefreshOutcome{AccountID: id, Snapshot: raw}
-}
-
-// quotaGate applies the opt-in to panel refreshes of the current account.
-// Every read requires a running client, no 429 backoff and QuotaMinInterval
-// since both the last attempt and the last stored reading. A refusal keeps
-// the cached reading and stores no error.
-func (m *Module) quotaGate(ctx context.Context, account ManagedAccount, target RefreshTargetKind) error {
-	if target == RefreshCurrent && (m.QuotaEnabled == nil || !m.QuotaEnabled()) {
-		return ErrQuotaDisabled
-	}
-	now := m.now()
-	if wait := m.throttle.Wait(account.ID, now); wait > 0 {
-		return &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
-	}
-	wait := m.throttle.Cooldown(account.ID, now)
-	if account.LastQuotaAt != nil {
-		wait = max(wait, account.LastQuotaAt.Add(QuotaMinInterval).Sub(now))
-	}
-	if wait = min(wait, QuotaMinInterval); wait > 0 {
-		return &QuotaCooldownError{RetryAfter: wait}
-	}
-	pids, err := m.runningPIDs(ctx)
-	if err != nil {
-		return err
-	}
-	if len(pids) == 0 {
-		return ErrClientNotRunning
-	}
-	return nil
 }
 
 // readQuota reads the account with a fresh access token; a 401 forces one

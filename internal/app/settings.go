@@ -433,7 +433,7 @@ func (s *Settings) SetShareCodexDesktopProjects(on bool) bool {
 	return s.Update(func(p *store.Preferences) { p.ShareCodexDesktopProjects = on })
 }
 
-// SetGeminiQuotaEnabled includes the current Gemini quota in panel refreshes.
+// SetGeminiQuotaEnabled controls automatic Gemini quota reads.
 func (s *Settings) SetGeminiQuotaEnabled(on bool) bool {
 	return s.Update(func(p *store.Preferences) { p.GeminiQuotaEnabled = on })
 }

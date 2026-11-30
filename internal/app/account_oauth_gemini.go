@@ -64,7 +64,7 @@ func (flow geminiLoginFlow) run(a *geminiLoginAttempt, stage func(textKey)) (tex
 		return "", err
 	}
 	stage(xClaudeOAuthSaving)
-	// Quota is read only by a manual refresh, never right after a login.
+	// A completed login saves the account. The quota keeps its own schedule.
 	if _, err := flow.module.ImportBrowserLogin(a.ctx, result); err != nil {
 		return "", &claudeLoginError{xOAuthStore, err}
 	}

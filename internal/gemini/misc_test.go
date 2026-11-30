@@ -73,12 +73,22 @@ func TestQuotaThrottleBackoff(t *testing.T) {
 	if w := th.Wait("a", testNow); w != RateLimitBackoffMax {
 		t.Fatalf("capped wait %v", w)
 	}
-	th.Succeeded("a")
-	if th.ObserveRateLimit("a", testNow, &RateLimitedError{RetryAfter: time.Second, HasRetryAfter: true}) != time.Second {
-		t.Fatal("Retry-After wins")
-	}
 	if th.Wait("b", testNow) != 0 {
-		t.Fatal("other accounts are not held back")
+		t.Fatal("A's backoff delayed B")
+	}
+	th.ObserveRateLimit("b", testNow, &RateLimitedError{RetryAfter: time.Second, HasRetryAfter: true})
+	th.Succeeded("a")
+	if th.Wait("a", testNow) != 0 {
+		t.Fatal("success did not clear A's active backoff")
+	}
+	if w := th.Wait("b", testNow); w != time.Second {
+		t.Fatalf("Retry-After wait %v", w)
+	}
+	if w := th.Wait("b", testNow.Add(time.Second)); w != 0 {
+		t.Fatalf("backoff did not expire: %v", w)
+	}
+	if w := th.ObserveRateLimit("a", testNow, &RateLimitedError{}); w != RateLimitBackoffStart {
+		t.Fatalf("first wait after success %v", w)
 	}
 }
 

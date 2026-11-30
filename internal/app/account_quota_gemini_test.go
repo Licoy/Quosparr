@@ -98,7 +98,7 @@ func TestGeminiAccountRowsShowQuotaAndControls(t *testing.T) {
 	}
 }
 
-func TestGeminiAccountRowRefreshWithPanelReadsOff(t *testing.T) {
+func TestGeminiAccountRowRefreshWithAutomaticReadsOff(t *testing.T) {
 	e := newEnv(t, nil)
 	if err := e.s.Load(); err != nil {
 		t.Fatal(err)
@@ -108,8 +108,10 @@ func TestGeminiAccountRowRefreshWithPanelReadsOff(t *testing.T) {
 	u := newSettingsUI(e.s, SettingsOptions{})
 	f := &accountForm{kind: accountKindGemini}
 	mod := geminiTestModule(t)
-	mod.QuotaEnabled = func() bool { return false }
-	mod.RunningProcessIDs = func(context.Context) ([]int, error) { return []int{1}, nil }
+	mod.RunningProcessIDs = func(context.Context) ([]int, error) {
+		t.Error("quota refresh inspected running processes")
+		return nil, nil
+	}
 	mod.Quota = func(context.Context, string) (gemini.QuotaSnapshot, error) {
 		return gemini.QuotaSnapshot{UpdatedAt: time.Now()}, nil
 	}

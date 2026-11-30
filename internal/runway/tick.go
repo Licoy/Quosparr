@@ -1,6 +1,7 @@
 package runway
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -31,6 +32,10 @@ func (s *Service) Tick(now time.Time) {
 	} else if (s.schedule.IsDue(now) || refreshWidgets) && idle {
 		start = true
 	}
+	var geminiCtx context.Context
+	if !start {
+		geminiCtx = s.beginGeminiScheduledLocked(s.root, now, false)
+	}
 	resetTodayDue := false
 	if s.opts.ResetToday != nil && s.resetTodayWantedLocked() {
 		interval := time.Duration(s.prefs.RateLimitResetTodayRefreshIntervalSeconds) * time.Second
@@ -46,7 +51,9 @@ func (s *Service) Tick(now time.Time) {
 	s.mu.Unlock()
 
 	if start {
-		s.beginFullRefreshWidgets(usage.RefreshIfChanged, refreshWidgets)
+		s.startFull(usage.RefreshIfChanged, refreshWidgets, fullBackground)
+	} else if geminiCtx != nil {
+		s.spawn(func() { _ = s.refreshGeminiScheduled(geminiCtx) })
 	}
 	if resetTodayDue {
 		s.RefreshResetToday(false)

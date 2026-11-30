@@ -9,7 +9,6 @@ import (
 	"github.com/licoy/quosparr/internal/apiquota"
 	"github.com/licoy/quosparr/internal/codex"
 	"github.com/licoy/quosparr/internal/netx"
-	"github.com/licoy/quosparr/internal/usage"
 )
 
 // openAIBaseURL is where a plain API key (no relay) lists its models.
@@ -72,7 +71,7 @@ func (rt *liveApp) updateCodexAPIAccount(ctx context.Context, id string, in Code
 	if in.Apply {
 		rt.svc.InvalidateCodexRuntime()
 		// The shown login changed under the service.
-		rt.svc.Refresh(usage.RefreshForce)
+		rt.svc.RefreshAfterAccountChange()
 	}
 	if reloadErr != nil {
 		return &codexReloadError{reloadErr}

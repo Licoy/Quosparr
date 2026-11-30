@@ -221,7 +221,7 @@ const (
 	GeminiRateLimited
 	GeminiQuotaParseFailed
 	GeminiFailed
-	// GeminiQuotaOff: quota reads are off and no reading is cached.
+	// GeminiQuotaOff: automatic quota reads are off and no reading is cached.
 	GeminiQuotaOff
 )
 
@@ -244,12 +244,12 @@ type GeminiState struct {
 	// GeminiSubscriptionRequired, "" when the service named none.
 	ValidationURL string
 	LastError     string
-	// Notice is why the last manual quota read was refused before any
-	// request (cooldown, client not running), "" when none was.
-	Notice     string
-	Refreshing bool
-	Widget     *export.ProviderSnapshot
-	Detail     any
+	// Notice describes the cached reading while automatic reads are off.
+	Notice          string
+	Refreshing      bool
+	QuotaRefreshing bool
+	Widget          *export.ProviderSnapshot
+	Detail          any
 	// Cost, Heatmap, RecentSessions and Speed come from the local
 	// Antigravity conversations; LocalError is the error of their last
 	// scan, kept apart from the quota state of LastError.
@@ -274,14 +274,22 @@ type GeminiAccountQuota struct {
 	UpdatedAt   time.Time
 }
 
+// GeminiRefreshMode distinguishes account sync from quota reads.
+type GeminiRefreshMode uint8
+
+const (
+	GeminiSync GeminiRefreshMode = iota
+	GeminiScheduled
+	GeminiManual
+)
+
 // GeminiProvider is the Gemini seam. Locking matches GrokProvider: State must
 // be quick and must not call back into the Service, and the onChange callback
 // must run without holding any lock State takes.
 type GeminiProvider interface {
 	State(now time.Time) GeminiState
-	// Refresh follows the Gemini accounts. Only force, a manual refresh,
-	// reads the quota.
-	Refresh(ctx context.Context, force bool) error
+	// Refresh syncs accounts and reads the current quota in either quota mode.
+	Refresh(ctx context.Context, mode GeminiRefreshMode) error
 	// RefreshLocal rescans the local sessions, like GrokProvider.RefreshLocal.
 	RefreshLocal(ctx context.Context) error
 	SetOnChange(fn func())

@@ -17,15 +17,16 @@ const geminiInstallGuideURL = "https://antigravity.google/download"
 // windows; the info button lists the models, credits and resets.
 func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, rs resetSwitch) {
 	g := snap.Gemini
-	refreshing := sectionRefreshing(snap, runway.SectionQuota)
+	refreshing := g.QuotaRefreshing
 	spec := sectionSpec{title: l.Text(l10n.KeyProviderGemini), refreshing: refreshing, refresh: sectionRefresh(acts, runway.SectionQuota)}
 	if len(g.Details) > 0 {
 		spec.info = &sectionInfo{id: "gemini-quota", help: l.Text(l10n.KeyGeminiQuotaDetails), body: geminiDetailsBody(c, l, st, g.Details)}
 	}
 	sectionBlock(c, first, func() {
 		drawSectionHead(c, l, st, spec)
-		if len(g.Meters) == 0 || g.Availability == runway.GeminiValidationRequired || g.Availability == runway.GeminiSubscriptionRequired {
-			if refreshing && g.Availability == runway.GeminiLoading {
+		needsValidation := g.Availability == runway.GeminiValidationRequired || g.Availability == runway.GeminiSubscriptionRequired
+		if len(g.Meters) == 0 || needsValidation {
+			if refreshing && (g.Availability == runway.GeminiLoading || g.Availability == runway.GeminiQuotaOff) {
 				sectionEmpty(c, l, true)
 			} else {
 				geminiEmptyState(c, l, g)
@@ -40,6 +41,9 @@ func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, act
 				grokMeterRow(c, l, m, i == 0, now, rs)
 			}
 		})
+		if !needsValidation && g.LastError != "" {
+			dimText(c, g.LastError)
+		}
 		if g.Notice != "" {
 			dimText(c, g.Notice)
 		}
@@ -59,9 +63,6 @@ func geminiEmptyState(c *ui.Context, l l10n.Localizer, g runway.GeminiState) {
 		if detail != "" {
 			dimText(c, detail)
 		}
-		if g.Notice != "" {
-			dimText(c, g.Notice)
-		}
 		switch {
 		case g.Availability == runway.GeminiNotInstalled:
 			if linkButton(c, l.Text(l10n.KeyGeminiOpenInstallGuide)).Clicked() {
@@ -80,12 +81,11 @@ func geminiEmptyCopy(l l10n.Localizer, g runway.GeminiState) (title, detail stri
 	warn := func(t *ui.Theme) ui.Color { return sys(t, sysOrange) }
 	switch g.Availability {
 	case runway.GeminiLoading:
-		// Only a manual refresh reads the quota, so no reading may be due.
 		return l.Text(l10n.KeyGeminiQuotaNotRead), l.Text(l10n.KeyGeminiQuotaManualHint), icRefresh, secondary
 	case runway.GeminiQuotaOff:
 		return l.Text(l10n.KeyGeminiQuotaOff), l.Text(l10n.KeyGeminiQuotaOffHint), icAlert, secondary
 	case runway.GeminiReady:
-		return l.Text(l10n.KeyGeminiNoQuotaData), "", icUsers, secondary
+		return l.Text(l10n.KeyGeminiNoQuotaData), g.LastError, icUsers, secondary
 	case runway.GeminiNotInstalled:
 		return l.Text(l10n.KeyGeminiNotInstalled), l.Text(l10n.KeyGeminiInstallHint), icTerminal, secondary
 	case runway.GeminiNotLoggedIn:
@@ -101,7 +101,11 @@ func geminiEmptyCopy(l l10n.Localizer, g runway.GeminiState) (title, detail stri
 	case runway.GeminiQuotaParseFailed:
 		return l.Text(l10n.KeyGeminiQuotaParseFailed), "", icAlert, warn
 	}
-	return l.Text(l10n.KeyGeminiRefreshFailed), "", icAlert, warn
+	title = l.Text(l10n.KeyGeminiRefreshFailed)
+	if g.LastError != title {
+		detail = g.LastError
+	}
+	return title, detail, icAlert, warn
 }
 
 // geminiDetailsBody is the quota details popover: the plan, every window

@@ -172,19 +172,23 @@ type Service struct {
 
 	lastErr string
 
-	busy       map[Section]bool
-	allBusy    bool
-	fullID     uint64
-	fullCancel context.CancelFunc
-	fullDone   chan struct{}
-	heatID     uint64
-	heatCancel context.CancelFunc
-	heatDone   chan struct{}
+	busy             map[Section]bool
+	allBusy          bool
+	fullID           uint64
+	fullCancel       context.CancelFunc
+	fullDone         chan struct{}
+	fullGeminiManual <-chan struct{}
+	heatID           uint64
+	heatCancel       context.CancelFunc
+	heatDone         chan struct{}
 
-	schedule       Schedule
-	widgetSchedule Schedule
-	widgetPending  bool
-	widgetReqs     export.Requirements
+	schedule         Schedule
+	widgetSchedule   Schedule
+	geminiSchedule   Schedule
+	geminiCancel     context.CancelFunc
+	geminiManualDone chan struct{}
+	widgetPending    bool
+	widgetReqs       export.Requirements
 	// panelOpen is set while the main panel shows: only then does the panel's
 	// provider refresh its local data. localPending asks the full refresh
 	// that was running when the panel opened to do it once it ends.
@@ -237,6 +241,7 @@ func New(o Options) *Service {
 		progress:       usage.ProgressIdle(),
 	}
 	s.lc = s.localizer()
+	s.geminiSchedule.RefreshCompleted(s.now(), s.refreshInterval())
 	s.progressReports = usage.NewProgressReporter(100*time.Millisecond, s.setProgress)
 	if o.PricingVersion != nil {
 		s.pricingVersion = o.PricingVersion()
@@ -273,7 +278,7 @@ func (s *Service) Start(ctx context.Context) {
 	go func() { defer s.wg.Done(); s.publishLoop() }()
 	go func() { defer s.wg.Done(); s.tickLoop(ctx) }()
 	s.publish()
-	s.beginFullRefresh(usage.RefreshIfChanged)
+	s.startFull(usage.RefreshIfChanged, false, fullStartup)
 }
 
 // Close cancels all work, waits for it and stops publishing.
@@ -517,7 +522,9 @@ func (s *Service) SetPreferences(p store.Preferences) {
 		s.refreshClaude(false)
 	}
 	if geminiBack {
-		s.refreshGemini(false)
+		if g := s.opts.Gemini; g != nil {
+			s.spawn(func() { _ = g.Refresh(s.root, GeminiSync); s.publish() })
+		}
 	}
 	if localOn := rangeChanged && p.ShowsCostSummary || costOn || heatOn || recentOn || speedOn; localOn {
 		switch p.SelectedProvider {
@@ -583,12 +590,16 @@ func (s *Service) SetWidgetRequirements(r export.Requirements) {
 	s.refreshIntervalChangedLocked(s.now())
 	s.mu.Unlock()
 	if r != 0 {
-		s.beginFullRefreshWidgets(usage.RefreshIfChanged, true)
+		s.startFull(usage.RefreshIfChanged, true, fullBackground)
 	}
 }
 
 func (s *Service) refreshIntervalChangedLocked(now time.Time) {
 	s.schedule.IntervalChanged(s.refreshInterval(), now)
+	s.geminiSchedule.IntervalChanged(s.refreshInterval(), now)
+	if s.geminiCancel != nil && !s.geminiScheduledWantedLocked() {
+		s.geminiCancel()
+	}
 	if s.widgetReqs == 0 {
 		s.widgetSchedule = NewSchedule()
 		s.widgetPending = false

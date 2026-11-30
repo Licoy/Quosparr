@@ -36,6 +36,7 @@ func (s *Service) buildLocked(now time.Time) Snapshot {
 	}
 	if s.opts.Gemini != nil {
 		snap.Gemini = s.opts.Gemini.State(now)
+		snap.Gemini.QuotaRefreshing = s.geminiSchedule.InFlight() || s.geminiManualDone != nil || s.fullGeminiManual != nil
 	} else {
 		snap.Gemini = GeminiState{Availability: GeminiNotInstalled}
 	}

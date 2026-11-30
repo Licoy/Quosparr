@@ -50,7 +50,7 @@ func renderGeminiAccounts(c *ui.Context, u *settingsUI, f *accountForm, rt *live
 	})
 }
 
-// geminiQuotaToggle controls quota reads during panel refreshes. Turning
+// geminiQuotaToggle controls automatic quota reads. Turning
 // them on asks first because they use Antigravity's internal API.
 func geminiQuotaToggle(c *ui.Context, u *settingsUI, f *accountForm) {
 	s, l := u.s, u.L()

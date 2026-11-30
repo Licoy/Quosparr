@@ -52,27 +52,14 @@ type geminiBridge struct {
 	generation        uint64
 	refreshMu         sync.Mutex
 	scanMu            sync.Mutex
-	// refusal is why the last manual quota read was refused, nil if none.
-	refusal  error
-	sessions gemini.SessionCache
+	sessions          gemini.SessionCache
 }
 
 func newGeminiBridge(mod *gemini.Module, home string, prefs store.Preferences, langs []string) *geminiBridge {
-	g := &geminiBridge{
+	return &geminiBridge{
 		mod: mod, prefs: prefs.Clone(), lc: l10n.ForPreference(string(prefs.Language), langs),
 		installed: func() bool { return gemini.ClientInstalled(home) },
 	}
-	if mod != nil {
-		mod.QuotaEnabled = g.quotaEnabled
-	}
-	return g
-}
-
-// quotaEnabled includes the current account's quota in a panel refresh.
-func (g *geminiBridge) quotaEnabled() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.prefs.GeminiQuotaEnabled
 }
 
 func (g *geminiBridge) State(time.Time) runway.GeminiState {
@@ -83,10 +70,8 @@ func (g *geminiBridge) State(time.Time) runway.GeminiState {
 	return st
 }
 
-// Refresh follows the official login. Only a manual refresh (force) asks
-// the module for the current account's quota, which its read policy may
-// refuse; an automatic one reads no quota and clears the last refusal.
-func (g *geminiBridge) Refresh(ctx context.Context, force bool) error {
+// Refresh follows the official login and reads quota when requested.
+func (g *geminiBridge) Refresh(ctx context.Context, mode runway.GeminiRefreshMode) error {
 	g.changeRefreshing(1)
 	defer g.changeRefreshing(-1)
 	g.refreshMu.Lock()
@@ -94,28 +79,36 @@ func (g *geminiBridge) Refresh(ctx context.Context, force bool) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if g.mod != nil && g.mod.Store != nil {
-		var refusal error
-		if force {
-			refusal = geminiRefusal(g.mod.Refresh(ctx, gemini.RefreshTarget{Kind: gemini.RefreshCurrent}))
-		} else {
-			_ = g.mod.Sync(ctx)
-		}
-		g.mu.Lock()
-		g.refusal = refusal
-		g.mu.Unlock()
-	}
+	err := g.refreshAccount(ctx, mode)
 	g.reload(true)
-	return ctx.Err()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		g.mu.Lock()
+		lc := g.lc
+		g.mu.Unlock()
+		return errors.New(accountFailure(lc, lc.Text(l10n.KeyGeminiRefreshFailed), err))
+	}
+	return nil
 }
 
-// geminiRefusal is the read-policy refusal of a report, nil when the read
-// went out (its failures are stored on the account instead).
-func geminiRefusal(report gemini.RefreshReport) error {
-	for _, o := range report.Outcomes {
-		if isGeminiRefusal(o.Err) {
-			return o.Err
-		}
+func (g *geminiBridge) refreshAccount(ctx context.Context, mode runway.GeminiRefreshMode) error {
+	if g.mod == nil || g.mod.Store == nil {
+		return nil
+	}
+	var kind gemini.RefreshTargetKind
+	switch mode {
+	case runway.GeminiManual:
+		kind = gemini.RefreshCurrent
+	case runway.GeminiScheduled:
+		kind = gemini.RefreshScheduled
+	default:
+		return g.mod.Sync(ctx)
+	}
+	report := g.mod.Refresh(ctx, gemini.RefreshTarget{Kind: kind})
+	if len(report.Outcomes) > 0 {
+		return report.Outcomes[0].Err
 	}
 	return nil
 }
@@ -171,9 +164,6 @@ func (g *geminiBridge) setPreferences(p store.Preferences, langs []string) {
 	}
 	languageChanged := g.prefs.Language != p.Language
 	quotaChanged := g.prefs.GeminiQuotaEnabled != p.GeminiQuotaEnabled
-	if quotaChanged {
-		g.refusal = nil
-	}
 	g.prefs = p.Clone()
 	g.lc = l10n.ForPreference(string(p.Language), langs)
 	g.mu.Unlock()
@@ -184,12 +174,9 @@ func (g *geminiBridge) setPreferences(p store.Preferences, langs []string) {
 
 func (g *geminiBridge) reload(notify bool) {
 	g.mu.Lock()
-	lc, mod, installed, quotaOn, refusal := g.lc, g.mod, g.installed, g.prefs.GeminiQuotaEnabled, g.refusal
+	lc, mod, installed, quotaOn := g.lc, g.mod, g.installed, g.prefs.GeminiQuotaEnabled
 	g.mu.Unlock()
 	next := buildGeminiState(mod, lc, installed, quotaOn)
-	if quotaOn && refusal != nil {
-		next.Notice = geminiRefusalText(lc, refusal)
-	}
 	g.mu.Lock()
 	next.Refreshing = g.refreshes > 0
 	g.applyLocalLocked(&next)
@@ -245,6 +232,9 @@ func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bo
 		st.Availability = runway.GeminiQuotaOff
 	}
 	st.LastError = geminiErrorText(lc, st.Availability)
+	if acc.LastError != "" && !acc.RequiresReauth {
+		st.LastError = geminiErrorCodeText(lc, acc.LastError)
+	}
 	if st.Availability == runway.GeminiQuotaOff {
 		return st
 	}
@@ -402,6 +392,9 @@ func geminiWidget(st runway.GeminiState) *export.ProviderSnapshot {
 		Provider: export.ProviderGemini, Availability: geminiWidgetAvailability(st.Availability),
 		TokenSource: export.TokensThisMac,
 	}
+	if st.Availability == runway.GeminiRateLimited && len(st.Meters) > 0 {
+		p.Availability = export.Available
+	}
 	if st.Plan != "" {
 		plan := st.Plan
 		p.Plan = &plan
@@ -429,7 +422,7 @@ func geminiWidget(st runway.GeminiState) *export.ProviderSnapshot {
 
 func geminiWidgetAvailability(av runway.GeminiAvailability) export.Availability {
 	switch av {
-	case runway.GeminiReady, runway.GeminiRateLimited:
+	case runway.GeminiReady:
 		return export.Available
 	case runway.GeminiNotLoggedIn, runway.GeminiReauthRequired, runway.GeminiValidationRequired, runway.GeminiSubscriptionRequired:
 		return export.NotLoggedIn

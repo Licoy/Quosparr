@@ -247,7 +247,7 @@ func (s *Service) SwitchAccountWithRestart(ctx context.Context, id string, resta
 		s.publishLocked()
 		s.mu.Unlock()
 		if succeeded {
-			s.beginFullRefresh(usage.RefreshForce)
+			s.RefreshAfterAccountChange()
 			s.RefreshTokenHeatmap(usage.RefreshForce)
 		}
 	}()

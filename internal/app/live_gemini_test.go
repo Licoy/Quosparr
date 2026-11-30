@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -189,7 +190,7 @@ func TestGeminiRefreshUsesTheTemporaryHomeOnly(t *testing.T) {
 	b := newGeminiBridge(mod, filepath.Dir(mod.Store.Root()), store.DefaultPreferences(), nil)
 	changed := 0
 	b.SetOnChange(func() { changed++ })
-	if err := b.Refresh(context.Background(), true); err != nil {
+	if err := b.Refresh(context.Background(), runway.GeminiManual); err != nil {
 		t.Fatal(err)
 	}
 	if st := b.State(time.Now()); st.Availability != runway.GeminiNotLoggedIn && st.Availability != runway.GeminiNotInstalled {
@@ -200,6 +201,32 @@ func TestGeminiRefreshUsesTheTemporaryHomeOnly(t *testing.T) {
 	}
 	if err := b.RefreshLocal(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGeminiRefreshReturnsLocalizedIndexFailure(t *testing.T) {
+	mod := geminiTestModule(t)
+	saveGeminiAccounts(t, mod, "")
+	if err := os.WriteFile(mod.Store.IndexPath(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, indexErr := mod.Store.LoadIndex()
+	if indexErr == nil {
+		t.Fatal("corrupt account index was accepted")
+	}
+	prefs := store.DefaultPreferences()
+	prefs.Language = store.LanguageEnglish
+	b := newGeminiBridge(mod, filepath.Dir(mod.Store.Root()), prefs, nil)
+	l := l10n.New("en")
+	want := accountFailure(l, l.Text(l10n.KeyGeminiRefreshFailed), indexErr)
+	for _, mode := range []runway.GeminiRefreshMode{runway.GeminiManual, runway.GeminiScheduled} {
+		err := b.Refresh(context.Background(), mode)
+		if err == nil || err.Error() != want {
+			t.Fatalf("refresh mode %v returned %v, want %q", mode, err, want)
+		}
+		if state := b.State(time.Now()); state.Availability != runway.GeminiFailed || state.LastError != want {
+			t.Fatalf("refresh mode %v produced availability %v and error %q", mode, state.Availability, state.LastError)
+		}
 	}
 }
 
@@ -246,74 +273,6 @@ func TestGeminiStateKeepsCachedQuotaWhileReadsAreOff(t *testing.T) {
 	saveGeminiAccounts(t, mod, "a", acc)
 	if st := buildGeminiState(mod, l, nil, false); st.Availability != runway.GeminiReauthRequired {
 		t.Fatalf("reauth while off: %v", st.Availability)
-	}
-}
-
-// An automatic refresh never reads quota, and with reads off a manual one
-// does not either;
-// a refusal shows as the notice until the next automatic refresh.
-func TestGeminiBridgeReadsQuotaOnlyOnManualRefresh(t *testing.T) {
-	mod := geminiTestModule(t)
-	mod.Quota = func(context.Context, string) (gemini.QuotaSnapshot, error) {
-		t.Error("quota was read")
-		return gemini.QuotaSnapshot{}, errors.New("unexpected")
-	}
-	mod.RunningProcessIDs = func(context.Context) ([]int, error) { return []int{1}, nil }
-	if b := newGeminiBridge(mod, filepath.Dir(mod.Store.Root()), store.DefaultPreferences(), nil); mod.QuotaEnabled == nil || !mod.QuotaEnabled() || b == nil {
-		t.Fatal("the bridge must wire the switch, on by default")
-	}
-	off := store.DefaultPreferences()
-	off.GeminiQuotaEnabled = false
-	b := newGeminiBridge(mod, filepath.Dir(mod.Store.Root()), off, nil)
-	if mod.QuotaEnabled() {
-		t.Fatal("turning reads off must reach the module")
-	}
-	if err := b.Refresh(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Refresh(context.Background(), true); err != nil {
-		t.Fatal(err)
-	}
-
-	prefs := store.DefaultPreferences()
-	prefs.GeminiQuotaEnabled = true
-	b.setPreferences(prefs, nil)
-	if !mod.QuotaEnabled() {
-		t.Fatal("turning reads on must reach the module")
-	}
-	b.mu.Lock()
-	b.refusal = &gemini.QuotaCooldownError{RetryAfter: 90 * time.Second}
-	b.mu.Unlock()
-	b.reload(false)
-	l := l10n.New("en")
-	if got := b.State(time.Now()).Notice; got != l.Textf(l10n.KeyGeminiQuotaCooldown, 2) {
-		t.Fatalf("notice = %q", got)
-	}
-	if err := b.Refresh(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if got := b.State(time.Now()).Notice; got != "" {
-		t.Fatalf("an automatic refresh must clear the notice: %q", got)
-	}
-}
-
-func TestGeminiRefusalsAreExplained(t *testing.T) {
-	l := l10n.New("en")
-	for _, tc := range []struct {
-		err  error
-		want string
-	}{
-		{gemini.ErrQuotaDisabled, l.Text(l10n.KeyGeminiQuotaOff)},
-		{gemini.ErrClientNotRunning, l.Text(l10n.KeyGeminiQuotaClientNotRunning)},
-		{&gemini.QuotaCooldownError{RetryAfter: 14*time.Minute + time.Second}, l.Textf(l10n.KeyGeminiQuotaCooldown, 15)},
-		{&gemini.QuotaCooldownError{RetryAfter: time.Second}, l.Textf(l10n.KeyGeminiQuotaCooldown, 1)},
-	} {
-		if !isGeminiRefusal(tc.err) || geminiRefusalText(l, tc.err) != tc.want || geminiKnownReason(l, tc.err) != tc.want {
-			t.Errorf("%v: %q", tc.err, geminiRefusalText(l, tc.err))
-		}
-	}
-	if isGeminiRefusal(&gemini.RateLimitedError{}) || geminiRefusal(gemini.RefreshReport{Outcomes: []gemini.RefreshOutcome{{Err: gemini.ErrQuotaParse}}}) != nil {
-		t.Fatal("a sent read is not a refusal")
 	}
 }
 

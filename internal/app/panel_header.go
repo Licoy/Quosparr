@@ -55,8 +55,8 @@ func panelBusy(snap runway.Snapshot, grokView bool) bool {
 	if snap.Provider == store.ProviderClaude && snap.Claude.Refreshing {
 		return true
 	}
-	if snap.Provider == store.ProviderGemini && snap.Gemini.Refreshing {
-		return true
+	if snap.Provider == store.ProviderGemini {
+		return snap.Gemini.QuotaRefreshing
 	}
 	return snap.Refresh.Refreshing()
 }

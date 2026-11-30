@@ -280,12 +280,25 @@ func CredentialModeErrorKey(err error) l10n.Key {
 // shows. A refresh already running is joined; single sections refreshing on
 // their own never hold it back. RefreshForce is a manual refresh.
 func (s *Service) Refresh(policy usage.RefreshPolicy) <-chan struct{} {
-	return s.beginFullRefreshWidgets(policy, false)
+	trigger := fullBackground
+	if policy == usage.RefreshForce {
+		trigger = fullManual
+	}
+	return s.startFull(policy, false, trigger)
 }
 
-func (s *Service) beginFullRefresh(policy usage.RefreshPolicy) <-chan struct{} {
-	return s.beginFullRefreshWidgets(policy, false)
+// RefreshAfterAccountChange reloads the Codex login and its data.
+func (s *Service) RefreshAfterAccountChange() <-chan struct{} {
+	return s.startFull(usage.RefreshForce, false, fullBackground)
 }
+
+type fullRefreshTrigger uint8
+
+const (
+	fullBackground fullRefreshTrigger = iota
+	fullStartup
+	fullManual
+)
 
 func closedChan() <-chan struct{} {
 	c := make(chan struct{})
@@ -346,15 +359,78 @@ func (s *Service) refreshClaude(force bool) {
 	})
 }
 
-func (s *Service) refreshGemini(force bool) {
-	if s.opts.Gemini == nil {
-		return
+// beginGeminiManualLocked joins the current manual quota read, if any.
+func (s *Service) beginGeminiManualLocked(ctx context.Context) <-chan struct{} {
+	if s.fullGeminiManual != nil {
+		return s.fullGeminiManual
 	}
 	g := s.opts.Gemini
-	s.spawn(func() {
-		_ = g.Refresh(s.root, force)
-		s.publish()
-	})
+	if g == nil || !s.quotaWantedLocked(store.ProviderGemini) {
+		return nil
+	}
+	if done := s.geminiManualDone; done != nil {
+		return done
+	}
+	done := make(chan struct{})
+	s.geminiManualDone = done
+	if !s.spawn(func() {
+		_ = g.Refresh(ctx, GeminiManual)
+		s.mu.Lock()
+		s.geminiManualDone = nil
+		close(done)
+		s.publishLocked()
+		s.mu.Unlock()
+	}) {
+		s.geminiManualDone = nil
+		close(done)
+	}
+	return done
+}
+
+func (s *Service) geminiScheduledWantedLocked() bool {
+	return s.opts.Gemini != nil && s.prefs.GeminiQuotaEnabled && s.quotaWantedLocked(store.ProviderGemini)
+}
+
+// Widget and Codex-triggered full refreshes can run more often than Gemini.
+func (s *Service) beginGeminiScheduledLocked(ctx context.Context, now time.Time, startup bool) context.Context {
+	if !s.geminiScheduledWantedLocked() || s.geminiSchedule.InFlight() || s.geminiManualDone != nil {
+		return nil
+	}
+	if !startup && !s.geminiSchedule.IsDue(now) {
+		return nil
+	}
+	s.geminiSchedule.RefreshStarted()
+	ctx, s.geminiCancel = context.WithCancel(ctx)
+	return ctx
+}
+
+func (s *Service) refreshGeminiScheduled(ctx context.Context) error {
+	defer func() {
+		s.mu.Lock()
+		s.geminiCancel()
+		s.geminiCancel = nil
+		s.geminiSchedule.RefreshCompleted(s.now(), s.refreshInterval())
+		s.publishLocked()
+		s.mu.Unlock()
+	}()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return s.opts.Gemini.Refresh(ctx, GeminiScheduled)
+}
+
+func (s *Service) refreshGeminiFull(ctx context.Context, trigger fullRefreshTrigger) error {
+	s.mu.Lock()
+	wanted := s.quotaWantedLocked(store.ProviderGemini)
+	scheduled := s.beginGeminiScheduledLocked(ctx, s.now(), trigger == fullStartup)
+	s.mu.Unlock()
+	if scheduled != nil {
+		return s.refreshGeminiScheduled(scheduled)
+	}
+	if wanted {
+		return s.opts.Gemini.Refresh(ctx, GeminiSync)
+	}
+	return nil
 }
 
 func (s *Service) refreshGeminiLocal() {
@@ -478,10 +554,6 @@ func (s *Service) widgetLocalLocked() bool {
 	return s.widgetReqs.Has(export.RequireCost) || s.widgetReqs.Has(export.RequireTokenTrend)
 }
 
-func (s *Service) beginFullRefreshWidgets(policy usage.RefreshPolicy, widgets bool) <-chan struct{} {
-	return s.startFull(policy, widgets)
-}
-
 func (s *Service) fullRunning() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -489,18 +561,25 @@ func (s *Service) fullRunning() bool {
 }
 
 // startFull launches the full refresh goroutine (or joins the running one).
-func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool) <-chan struct{} {
+func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool, trigger fullRefreshTrigger) <-chan struct{} {
 	s.mu.Lock()
+	var manual <-chan struct{}
+	if trigger == fullManual {
+		manual = s.beginGeminiManualLocked(s.root)
+	}
 	if s.switching {
 		s.mu.Unlock()
+		if manual != nil {
+			return manual
+		}
 		return closedChan()
 	}
 	if s.allBusy {
+		if manual != nil {
+			s.fullGeminiManual = manual
+		}
 		d := s.fullDone
 		s.mu.Unlock()
-		if d == nil {
-			return closedChan()
-		}
 		return d
 	}
 	ctx, cancel := context.WithTimeout(s.root, s.opts.FullRefreshTimeout)
@@ -508,6 +587,7 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool) <-chan str
 	id := s.fullID
 	done := make(chan struct{})
 	s.allBusy, s.fullCancel, s.fullDone = true, cancel, done
+	s.fullGeminiManual = manual
 	s.schedule.RefreshStarted()
 	if widgets {
 		s.widgetPending = true
@@ -518,13 +598,17 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool) <-chan str
 
 	ok := s.spawn(func() {
 		defer close(done)
+		var geminiDone chan error
+		if s.opts.Gemini != nil && trigger != fullManual {
+			geminiDone = make(chan error, 1)
+			go func() { geminiDone <- s.refreshGeminiFull(ctx, trigger) }()
+		}
 		s.mu.Lock()
 		showsGrok := s.showsProviderLocked(store.ProviderGrok)
 		showsClaude := s.showsProviderLocked(store.ProviderClaude)
 		wantsGrok := s.quotaWantedLocked(store.ProviderGrok)
 		wantsClaude := s.quotaWantedLocked(store.ProviderClaude)
 		showsGemini := s.showsProviderLocked(store.ProviderGemini)
-		wantsGemini := s.quotaWantedLocked(store.ProviderGemini)
 		// Local data is the open panel's provider only, or every provider
 		// when this refresh carries a widget write that needs it.
 		widgetLocal := widgets && s.widgetLocalLocked()
@@ -562,8 +646,8 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool) <-chan str
 			}
 		}
 		if g := s.opts.Gemini; g != nil {
-			if wantsGemini {
-				report(g.Refresh(ctx, policy == usage.RefreshForce), showsGemini)
+			if geminiDone != nil {
+				report(<-geminiDone, showsGemini)
 			}
 			if geminiLocal {
 				report(g.RefreshLocal(ctx), showsGemini)
@@ -581,15 +665,21 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool) <-chan str
 	return done
 }
 
-// finishFull ends a full refresh: reschedules, writes the widget snapshot
-// when it is due and tells the UI.
+// finishFull joins any manual Gemini read added to this refresh, reschedules,
+// writes the widget snapshot when it is due and tells the UI.
 func (s *Service) finishFull(id uint64) {
 	s.mu.Lock()
 	if s.fullID != id {
 		s.mu.Unlock()
 		return
 	}
+	if manual := s.fullGeminiManual; manual != nil {
+		s.mu.Unlock()
+		<-manual
+		s.mu.Lock()
+	}
 	s.allBusy, s.fullCancel, s.fullDone = false, nil, nil
+	s.fullGeminiManual = nil
 	localPending := s.localPending
 	s.localPending = false
 	now := s.now()
@@ -1020,7 +1110,8 @@ func (s *Service) applyEstimateLocked(q codexapi.QuotaSnapshot, daily usage.Summ
 
 // RefreshQuota is the manual refresh of every provider's quota. It restarts
 // the automatic interval, so the next scheduled refresh is a full interval
-// away; a full refresh already running stands in for it.
+// away for Codex. A full refresh already running stands in for other
+// providers, and Gemini's manual read can still run.
 func (s *Service) RefreshQuota() <-chan struct{} {
 	s.mu.Lock()
 	busy := s.allBusy
@@ -1029,9 +1120,15 @@ func (s *Service) RefreshQuota() <-chan struct{} {
 	}
 	wantsGrok := s.quotaWantedLocked(store.ProviderGrok)
 	wantsClaude := s.quotaWantedLocked(store.ProviderClaude)
-	wantsGemini := s.quotaWantedLocked(store.ProviderGemini)
+	geminiDone := s.beginGeminiManualLocked(s.root)
+	if busy && geminiDone != nil {
+		s.fullGeminiManual = geminiDone
+	}
 	s.mu.Unlock()
 	if busy {
+		if geminiDone != nil {
+			return geminiDone
+		}
 		return closedChan()
 	}
 	if wantsGrok {
@@ -1040,10 +1137,12 @@ func (s *Service) RefreshQuota() <-chan struct{} {
 	if wantsClaude {
 		s.refreshClaude(true)
 	}
-	if wantsGemini {
-		s.refreshGemini(true)
-	}
-	return s.runAccountScoped(s.refreshQuotaNow)
+	return s.runAccountScoped(func(ctx context.Context) {
+		s.refreshQuotaNow(ctx)
+		if geminiDone != nil {
+			<-geminiDone
+		}
+	})
 }
 
 func (s *Service) refreshQuotaNow(ctx context.Context) {

@@ -224,7 +224,7 @@ func TestShareCodexDesktopProjectsPreference(t *testing.T) {
 
 func TestGeminiQuotaEnabledIsWrittenOnlyWhenOff(t *testing.T) {
 	if !mustDecode(t, `{}`).GeminiQuotaEnabled || !DefaultPreferences().GeminiQuotaEnabled {
-		t.Fatal("Gemini quota reads must default to on")
+		t.Fatal("automatic Gemini quota reads must default to on")
 	}
 	p := mustDecode(t, `{"geminiQuotaEnabled":false}`)
 	if p.GeminiQuotaEnabled {

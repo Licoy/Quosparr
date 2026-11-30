@@ -54,16 +54,14 @@
 // new refresh token or id_token keeps the old ones. invalid_grant means the
 // user has to sign in again.
 //
-// Cloud Code's quota endpoints are internal to the Antigravity clients, so
-// the panel reads the current account on manual refresh only when
-// Module.QuotaEnabled is on. The account list can always refresh one account
-// or, with RefreshAll, each managed account in order, even without a current
-// login. Every target requires a running Antigravity client (App or agy),
-// QuotaMinInterval (15 minutes) since the account's last attempt and stored
-// reading, and no active 429 backoff. Refused reads keep the cached quota
-// and do not record a new account error. A non-current account is read
-// with its managed copy and never touches the official login. Sync follows
-// the official login without reading quota.
+// RefreshCurrent, RefreshAccount and RefreshAll read quota on demand using
+// Cloud Code's internal endpoints. RefreshAll reads each managed account
+// in order, even without a current login. Quota reads work with the clients
+// stopped and can run consecutively. RefreshScheduled reads the current
+// account and honors its HTTP 429 backoff. Skipped scheduled reads keep the
+// cached quota and do not record a new account error. A non-current account
+// is read with its managed copy and never touches the official login. Sync
+// follows the official login without reading quota.
 //
 // A quota reading is exactly two requests: loadCodeAssist, then
 // retrieveUserQuotaSummary. Accounts are never onboarded and the model list
@@ -74,10 +72,12 @@
 // QUOSPARR_DEV_GEMINI_CLOUDCODE_URL environment variable overrides both. A
 // 401 is retried once after a forced token refresh; a 403 carrying
 // VALIDATION_REQUIRED, SUBSCRIPTION_REQUIRED or a validation_url is its own
-// error, and the link is kept in the cached snapshot; a 429 backs off per
-// account (Retry-After, else 5 minutes doubling to an hour). The tier is
-// paidTier.id, else currentTier.id: "ultra" in it is Ultra, "pro" is Pro,
-// anything else Free, nothing Unknown.
+// error, and the link is kept in the cached snapshot. A 429 delays scheduled
+// reads of that account (Retry-After, else 5 minutes doubling to an hour).
+// Manual reads return the server result during the wait. A successful read
+// clears backoff for that account. The tier is paidTier.id, else
+// currentTier.id: "ultra" in it is Ultra, "pro" is Pro, anything else Free,
+// nothing Unknown.
 //
 // Quota summary requests identify the desktop subclient as
 // "antigravity/hub/<version>". Cloud Code filters the returned quota pools
