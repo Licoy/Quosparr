@@ -24,7 +24,7 @@ func (m *Module) Refresh(ctx context.Context, target RefreshTarget) RefreshRepor
 			if ctx.Err() != nil {
 				break
 			}
-			outcomes = append(outcomes, m.refreshAccount(ctx, id))
+			outcomes = append(outcomes, m.refreshAccount(ctx, id, target.Kind))
 		}
 	}
 	return RefreshReport{Target: target, Outcomes: outcomes, StartedAt: started, FinishedAt: m.now()}
@@ -49,11 +49,12 @@ func refreshAccountIDs(target RefreshTarget, state AccountState) []string {
 		return nil
 	case RefreshAccount:
 		return []string{target.ID}
-	}
-	// "All" reads only the current account: reading every account in one
-	// burst is the pattern most likely to get them flagged.
-	if state.CurrentAccountID != "" {
-		return []string{state.CurrentAccountID}
+	case RefreshAll:
+		ids := make([]string, 0, len(state.Accounts))
+		for _, account := range state.Accounts {
+			ids = append(ids, account.ID)
+		}
+		return ids
 	}
 	return nil
 }
@@ -76,7 +77,7 @@ func (m *Module) quota() QuotaFunc {
 	return client.Fetch
 }
 
-func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
+func (m *Module) refreshAccount(ctx context.Context, id string, target RefreshTargetKind) RefreshOutcome {
 	index, err := m.Store.LoadIndex()
 	if err != nil {
 		return RefreshOutcome{AccountID: id, Err: err}
@@ -86,7 +87,7 @@ func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
 		return RefreshOutcome{AccountID: id, Err: &AccountNotFoundError{ID: id}}
 	}
 	retained := len(account.CachedQuota) > 0
-	if err := m.quotaGate(ctx, account); err != nil {
+	if err := m.quotaGate(ctx, account, target); err != nil {
 		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
 	}
 	m.throttle.Attempted(id, m.now())
@@ -108,12 +109,12 @@ func (m *Module) refreshAccount(ctx context.Context, id string) RefreshOutcome {
 	return RefreshOutcome{AccountID: id, Snapshot: raw}
 }
 
-// quotaGate is the read policy, checked before any request: reads are on,
-// QuotaMinInterval has passed since the account's last attempt and its last
-// stored reading, no 429 backoff holds, and an Antigravity client is
-// running. A refused read stores no error and keeps the cached reading.
-func (m *Module) quotaGate(ctx context.Context, account ManagedAccount) error {
-	if m.QuotaEnabled == nil || !m.QuotaEnabled() {
+// quotaGate applies the opt-in to panel refreshes of the current account.
+// Every read requires a running client, no 429 backoff and QuotaMinInterval
+// since both the last attempt and the last stored reading. A refusal keeps
+// the cached reading and stores no error.
+func (m *Module) quotaGate(ctx context.Context, account ManagedAccount, target RefreshTargetKind) error {
+	if target == RefreshCurrent && (m.QuotaEnabled == nil || !m.QuotaEnabled()) {
 		return ErrQuotaDisabled
 	}
 	now := m.now()

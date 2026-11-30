@@ -68,7 +68,7 @@ func newGeminiBridge(mod *gemini.Module, home string, prefs store.Preferences, l
 	return g
 }
 
-// quotaEnabled is the user's opt-in to the Gemini quota reads.
+// quotaEnabled includes the current account's quota in a panel refresh.
 func (g *geminiBridge) quotaEnabled() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -241,7 +241,7 @@ func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bo
 		}
 	}
 	st.Availability = geminiAvailability(acc, snap)
-	if !quotaOn && snap == nil && st.Availability != runway.GeminiReauthRequired {
+	if !quotaOn && st.Availability == runway.GeminiLoading {
 		st.Availability = runway.GeminiQuotaOff
 	}
 	st.LastError = geminiErrorText(lc, st.Availability)

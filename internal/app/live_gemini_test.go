@@ -236,6 +236,12 @@ func TestGeminiStateKeepsCachedQuotaWhileReadsAreOff(t *testing.T) {
 	if st.Accounts.ActiveID != "a" || len(st.Accounts.Sidebar) != 1 {
 		t.Fatal("accounts stay visible while reads are off")
 	}
+	acc.LastError = gemini.ErrorCodeRateLimited
+	saveGeminiAccounts(t, mod, "a", acc)
+	if st := buildGeminiState(mod, l, nil, false); st.Availability != runway.GeminiRateLimited {
+		t.Fatalf("manual refresh failure while off: %v", st.Availability)
+	}
+
 	acc.RequiresReauth = true
 	saveGeminiAccounts(t, mod, "a", acc)
 	if st := buildGeminiState(mod, l, nil, false); st.Availability != runway.GeminiReauthRequired {

@@ -56,7 +56,7 @@ var (
 	ErrQuotaParse = errors.New("gemini: quota response could not be parsed")
 	// ErrQuotaSnapshotJSON: a cached snapshot is not valid snapshot JSON.
 	ErrQuotaSnapshotJSON = errors.New("gemini: quota snapshot is invalid")
-	// ErrQuotaDisabled: the user turned quota reads off.
+	// ErrQuotaDisabled: the user turned panel quota reads off.
 	ErrQuotaDisabled = errors.New("gemini: quota reads are disabled")
 	// ErrClientNotRunning: quota is read only while an Antigravity client runs.
 	ErrClientNotRunning = errors.New("gemini: Antigravity is not running")

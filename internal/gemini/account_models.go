@@ -178,6 +178,8 @@ type AccountState struct {
 // RefreshTargetKind selects which accounts a refresh covers.
 type RefreshTargetKind int
 
+// RefreshCurrent follows the panel preference. RefreshAccount and RefreshAll
+// are explicit requests from the Gemini account list.
 const (
 	RefreshCurrent RefreshTargetKind = iota
 	RefreshAccount

@@ -50,8 +50,8 @@ func renderGeminiAccounts(c *ui.Context, u *settingsUI, f *accountForm, rt *live
 	})
 }
 
-// geminiQuotaToggle switches the Gemini quota reads. They use Antigravity's
-// internal API, so turning them on asks first.
+// geminiQuotaToggle controls quota reads during panel refreshes. Turning
+// them on asks first because they use Antigravity's internal API.
 func geminiQuotaToggle(c *ui.Context, u *settingsUI, f *accountForm) {
 	s, l := u.s, u.L()
 	settingsGroup(c, "", "", nil, func(row rowFunc) {
@@ -94,10 +94,8 @@ func renderGeminiAccountRow(c *ui.Context, u *settingsUI, f *accountForm, rt *li
 			quota = &q
 		}
 	}
-	// With reads off the cached reading stays but nothing is read.
-	noRead := rt == nil || !u.s.Prefs().GeminiQuotaEnabled
 	accountSettingsRow(c, l, accountIdentityView{account: acc, current: acc.ID == current, privacy: priv, provider: store.ProviderGemini, geminiQuota: quota, quota: quotaOptionsFor(u.s.Prefs(), false)}, func() {
-		if accountRefreshButton(c, l, f, acc.ID, noRead).Clicked() {
+		if accountRefreshButton(c, l, f, acc.ID, !rt.geminiReady()).Clicked() {
 			id := acc.ID
 			u.accountRefresh(f, id, func() string {
 				return rt.geminiRefresh(l, gemini.RefreshTarget{Kind: gemini.RefreshAccount, ID: id})

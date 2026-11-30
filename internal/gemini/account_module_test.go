@@ -237,9 +237,9 @@ func TestRefreshCurrentRetriesAfter401AndSyncsOfficial(t *testing.T) {
 	}
 }
 
-// Any account can be read on its own; a non-current account refreshes only
-// its managed copy, and "all" is the current account alone.
-func TestRefreshReadsAnyAccountButAllIsCurrent(t *testing.T) {
+// The account controls work with panel reads disabled. A non-current account
+// refreshes only its managed copy, and keeps its own cooldown during RefreshAll.
+func TestManualRefreshReadsOneOrAllAccounts(t *testing.T) {
 	e := newModuleEnv(t)
 	ctx := context.Background()
 	e.ctl.running = true
@@ -254,6 +254,7 @@ func TestRefreshReadsAnyAccountButAllIsCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.ctl.quotaOn = false
 	saves := e.keychain.saves
 	report := e.module.Refresh(ctx, RefreshTarget{Kind: RefreshAccount, ID: acc.ID})
 	if report.Outcomes[0].Err != nil {
@@ -270,11 +271,41 @@ func TestRefreshReadsAnyAccountButAllIsCurrent(t *testing.T) {
 	}
 
 	report = e.module.Refresh(ctx, RefreshTarget{Kind: RefreshAll})
-	if len(report.Outcomes) != 1 || report.Outcomes[0].AccountID != state.CurrentAccountID || report.Outcomes[0].Err != nil {
-		t.Fatalf("all = %+v", report.Outcomes)
+	if len(report.Outcomes) != 2 {
+		t.Fatalf("all outcomes = %d, want 2", len(report.Outcomes))
+	}
+	current, recent := report.Outcomes[0], report.Outcomes[1]
+	if current.AccountID != state.CurrentAccountID || current.Err != nil || len(current.Snapshot) == 0 {
+		t.Fatalf("current account not refreshed: %v", current.Err)
+	}
+	if recent.AccountID != acc.ID || !isErr[*QuotaCooldownError](recent.Err) || !recent.RetainedStaleSnapshot {
+		t.Fatalf("second account lost its cooldown or cache: %v", recent.Err)
 	}
 	if len(e.quota.tokens) != 2 {
-		t.Fatalf("all read %d accounts", len(e.quota.tokens)-1)
+		t.Fatalf("all made %d new quota reads, want 1", len(e.quota.tokens)-1)
+	}
+}
+
+func TestManualRefreshAllWithoutCurrentAccount(t *testing.T) {
+	e := newModuleEnv(t)
+	e.ctl.running, e.ctl.quotaOn = true, false
+	for _, sub := range []string{"one", "two"} {
+		data := credJSON(t, sub, "fixture-"+sub, "", testNow.Add(time.Hour))
+		if _, err := e.store.Upsert(data, Identity{Subject: sub}, UpsertOptions{Now: testNow}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := e.module.Refresh(context.Background(), RefreshTarget{Kind: RefreshAll})
+	if len(report.Outcomes) != 2 || len(e.quota.tokens) != 2 {
+		t.Fatalf("got %d outcomes and %d quota reads, want 2 each", len(report.Outcomes), len(e.quota.tokens))
+	}
+	for _, out := range report.Outcomes {
+		if out.Err != nil || len(out.Snapshot) == 0 {
+			t.Fatalf("refresh failed: %v", out.Err)
+		}
+	}
+	if e.keychain.saves != 0 {
+		t.Fatal("refresh all changed the official login")
 	}
 }
 

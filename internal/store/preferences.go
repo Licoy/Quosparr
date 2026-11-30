@@ -136,9 +136,9 @@ type Preferences struct {
 	// local projects into the account Codex switches to. It is omitted while
 	// off.
 	ShareCodexDesktopProjects bool `json:"shareCodexDesktopProjects,omitempty"`
-	// GeminiQuotaEnabled is Go-only: read the Gemini quota through
-	// Antigravity's internal Cloud Code API, which the user may turn off. On
-	// by default and written only when turned off.
+	// GeminiQuotaEnabled includes Gemini quota in manual panel refreshes.
+	// The account list has its own manual controls. This Go-only preference
+	// is on by default and written only when turned off.
 	GeminiQuotaEnabled bool `json:"geminiQuotaEnabled"`
 
 	// extra holds keys this version does not know, written back unchanged so

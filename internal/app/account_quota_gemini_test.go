@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -94,5 +95,54 @@ func TestGeminiAccountRowsShowQuotaAndControls(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestGeminiAccountRowRefreshWithPanelReadsOff(t *testing.T) {
+	e := newEnv(t, nil)
+	if err := e.s.Load(); err != nil {
+		t.Fatal(err)
+	}
+	e.s.SetGeminiQuotaEnabled(false)
+	e.settle()
+	u := newSettingsUI(e.s, SettingsOptions{})
+	f := &accountForm{kind: accountKindGemini}
+	mod := geminiTestModule(t)
+	mod.QuotaEnabled = func() bool { return false }
+	mod.RunningProcessIDs = func(context.Context) ([]int, error) { return []int{1}, nil }
+	mod.Quota = func(context.Context, string) (gemini.QuotaSnapshot, error) {
+		return gemini.QuotaSnapshot{UpdatedAt: time.Now()}, nil
+	}
+	data, err := gemini.NewCredential("fixture", "", "", time.Now().Add(time.Hour)).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := mod.Store.Upsert(data, gemini.Identity{Subject: "fixture"}, gemini.UpsertOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &liveApp{geminiMod: mod, svc: runway.New(runway.Options{Preferences: e.s.Prefs()})}
+	t.Cleanup(rt.svc.Close)
+	acc := codex.ManagedAccount{ID: account.ID, DisplayName: "Fixture"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		applyTheme(c)
+		ui.Column(c).Fill().Children(func() { renderGeminiAccountRow(c, u, f, rt, acc, rowPlace{}, "", false) })
+	}, 640, 320)
+	if err := tt.Click(u.L().Text(l10n.KeyRefresh)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		e.q.drain()
+		return len(f.refreshing) == 0
+	})
+	if u.noticeOpen {
+		t.Fatalf("refresh did not complete successfully: %q", u.notice)
+	}
+	idx, err := mod.Store.LoadIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, ok := idx.Account(acc.ID); !ok || len(refreshed.CachedQuota) == 0 {
+		t.Fatal("clicking refresh did not save the account quota")
 	}
 }

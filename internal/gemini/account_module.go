@@ -49,8 +49,8 @@ type Module struct {
 	OAuth OAuthClient
 	// Quota reads a snapshot; nil uses a production QuotaClient.
 	Quota QuotaFunc
-	// QuotaEnabled reports whether the user turned quota reads on; nil
-	// means off, so no Cloud Code request is ever sent.
+	// QuotaEnabled includes the current account in panel quota refreshes.
+	// Nil means off. Explicit account and batch refreshes work in either state.
 	QuotaEnabled func() bool
 	// RunningProcessIDs lists Antigravity processes; nil inspects the system.
 	RunningProcessIDs func(ctx context.Context) ([]int, error)
