@@ -16,7 +16,11 @@ func renderGeminiAccounts(c *ui.Context, u *settingsUI, f *accountForm, rt *live
 	l := u.L()
 	view := rt.svc.Snapshot().Gemini.Accounts
 	panelAccountStatus(c, l, view)
-	geminiQuotaToggle(c, u, f)
+	var agyPath string
+	if rt.geminiReady() {
+		agyPath = rt.geminiMod.AGYQuotaPath()
+	}
+	geminiQuotaToggles(c, u, f, agyPath)
 	rows := view.Sidebar
 	folder := accountFolder{l.Text(l10n.KeyGeminiFolder), rt.geminiFolder()}
 	accountToolbar(c, u, f, accountCountTitle(l, len(rows)), folder, func(m *ui.Menu) {
@@ -50,30 +54,49 @@ func renderGeminiAccounts(c *ui.Context, u *settingsUI, f *accountForm, rt *live
 	})
 }
 
-// geminiQuotaToggle controls automatic quota reads. Turning
-// them on asks first because they use Antigravity's internal API.
-func geminiQuotaToggle(c *ui.Context, u *settingsUI, f *accountForm) {
+func geminiQuotaToggles(c *ui.Context, u *settingsUI, f *accountForm, agyPath string) {
 	s, l := u.s, u.L()
+	p := s.Prefs()
+	disabled := s.ReadOnly() || f.busy
 	settingsGroup(c, "", "", nil, func(row rowFunc) {
-		row(l.Text(l10n.KeyGeminiQuotaReads), l.Text(l10n.KeyGeminiQuotaReadsHint), func() {
-			on, changed := toggle(c, "gemini-quota-reads", l.Text(l10n.KeyGeminiQuotaReads), s.Prefs().GeminiQuotaEnabled, s.ReadOnly() || f.busy)
-			switch {
-			case !changed:
-			case !on:
-				s.SetGeminiQuotaEnabled(false)
-			default:
-				u.accountAct(f, "", func() string {
-					confirmed, err := confirmDialog(l, l.Text(l10n.KeyGeminiQuotaReadsConfirmTitle), l.Text(l10n.KeyGeminiQuotaReadsConfirmMessage), "", l.Text(l10n.KeyGeminiQuotaReadsConfirm))
-					if err != nil {
-						return accountFailure(l, l.Text(l10n.KeyStatusError), err)
-					}
-					if confirmed {
-						u.post(func() { s.SetGeminiQuotaEnabled(true) })
-					}
-					return ""
-				})
+		auto := l.Text(l10n.KeyGeminiQuotaReads)
+		row(auto, l.Text(l10n.KeyGeminiQuotaReadsHint), func() {
+			if on, changed := toggle(c, "gemini-quota-reads", auto, p.GeminiQuotaEnabled, disabled); changed {
+				s.SetGeminiQuotaEnabled(on)
 			}
 		})
+		fallback := l.Text(l10n.KeyGeminiQuotaCredentialFallback)
+		row(fallback, l.Text(l10n.KeyGeminiQuotaCredentialFallbackHint), func() {
+			on, changed := toggle(c, "gemini-quota-credential-fallback", fallback, p.GeminiQuotaCredentialFallback, disabled)
+			if changed {
+				u.changeGeminiQuotaCredentialFallback(f, on)
+			}
+		}, func() {
+			status, tone := l.Text(l10n.KeyGeminiQuotaAGYMissing), toneRed
+			if agyPath != "" {
+				status, tone = l.Textf(l10n.KeyGeminiQuotaAGYDetected, agyPath), toneGreen
+			}
+			ui.Text(c, status).FontSize(11).TextColor(resolveTag(c.Theme(), tone).foreground).MaxLines(2).Tooltip(status)
+		})
+	})
+}
+
+func (u *settingsUI) changeGeminiQuotaCredentialFallback(f *accountForm, on bool) {
+	if !on {
+		u.s.SetGeminiQuotaCredentialFallback(false)
+		return
+	}
+	l := u.L()
+	u.accountAct(f, "", func() string {
+		confirmed, err := confirmDialog(l, l.Text(l10n.KeyGeminiQuotaCredentialFallbackConfirmTitle),
+			l.Text(l10n.KeyGeminiQuotaCredentialFallbackConfirmMessage), "", l.Text(l10n.KeyGeminiQuotaCredentialFallbackConfirm))
+		if err != nil {
+			return accountFailure(l, l.Text(l10n.KeyStatusError), err)
+		}
+		if confirmed {
+			u.post(func() { u.s.SetGeminiQuotaCredentialFallback(true) })
+		}
+		return ""
 	})
 }
 

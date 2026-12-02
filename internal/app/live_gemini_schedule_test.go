@@ -17,6 +17,7 @@ import (
 
 func TestHiddenGeminiQuotaOnlyRefreshesFromAccountActions(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.PanelProviders = []store.Provider{store.ProviderCodex}
 	p.SelectedProvider = store.ProviderCodex
 	p.SetStatusBarGroups([][]store.Provider{{store.ProviderCodex}})
@@ -53,6 +54,7 @@ func TestHiddenGeminiQuotaOnlyRefreshesFromAccountActions(t *testing.T) {
 
 func TestDisablingGeminiCancelsQueuedAutomaticQuota(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.SelectedProvider = store.ProviderGemini
 	rt := newGeminiQuotaRuntime(t, p, nil)
 	registerGeminiFixture(t, rt.geminiMod, "current", true)
@@ -69,6 +71,7 @@ func TestDisablingGeminiCancelsQueuedAutomaticQuota(t *testing.T) {
 
 func TestGeminiScheduledQuotaUsesGlobalInterval(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.SelectedProvider = store.ProviderGemini
 	p.RefreshIntervalSeconds, p.WidgetRefreshIntervalSeconds = 180, 60
 	base := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)

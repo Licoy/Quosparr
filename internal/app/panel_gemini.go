@@ -32,6 +32,9 @@ func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, act
 				geminiEmptyState(c, l, g)
 			}
 			if len(g.Meters) == 0 {
+				if g.Notice != "" {
+					dimText(c, g.Notice)
+				}
 				return
 			}
 		}
@@ -84,6 +87,8 @@ func geminiEmptyCopy(l l10n.Localizer, g runway.GeminiState) (title, detail stri
 		return l.Text(l10n.KeyGeminiQuotaNotRead), l.Text(l10n.KeyGeminiQuotaManualHint), icRefresh, secondary
 	case runway.GeminiQuotaOff:
 		return l.Text(l10n.KeyGeminiQuotaOff), l.Text(l10n.KeyGeminiQuotaOffHint), icAlert, secondary
+	case runway.GeminiQuotaUnavailable:
+		return l.Text(l10n.KeyGeminiQuotaUnavailable), g.LastError, icTerminal, secondary
 	case runway.GeminiReady:
 		return l.Text(l10n.KeyGeminiNoQuotaData), g.LastError, icUsers, secondary
 	case runway.GeminiNotInstalled:

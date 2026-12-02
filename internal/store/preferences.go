@@ -139,6 +139,9 @@ type Preferences struct {
 	// GeminiQuotaEnabled reads the current Gemini quota on the global refresh
 	// interval. This Go-only preference defaults to on and is only written when off.
 	GeminiQuotaEnabled bool `json:"geminiQuotaEnabled"`
+	// GeminiQuotaCredentialFallback opts into direct Gemini quota reads when
+	// the official CLI is unavailable.
+	GeminiQuotaCredentialFallback bool `json:"geminiQuotaCredentialFallback,omitempty"`
 
 	// extra holds keys this version does not know, written back unchanged so
 	// that older and newer apps sharing the domain do not erase each other's

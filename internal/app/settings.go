@@ -438,6 +438,11 @@ func (s *Settings) SetGeminiQuotaEnabled(on bool) bool {
 	return s.Update(func(p *store.Preferences) { p.GeminiQuotaEnabled = on })
 }
 
+// SetGeminiQuotaCredentialFallback allows credential-based requests when agy is absent.
+func (s *Settings) SetGeminiQuotaCredentialFallback(on bool) bool {
+	return s.Update(func(p *store.Preferences) { p.GeminiQuotaCredentialFallback = on })
+}
+
 // SetDisableMainPanelAnimation skips or restores the native panel animation.
 func (s *Settings) SetDisableMainPanelAnimation(on bool) bool {
 	return s.Update(func(p *store.Preferences) { p.DisableMainPanelAnimation = on })

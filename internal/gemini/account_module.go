@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -49,6 +50,10 @@ type Module struct {
 	OAuth OAuthClient
 	// Quota reads a snapshot; nil uses a production QuotaClient.
 	Quota QuotaFunc
+	// DiscoverAGY and AGYQuota use the official CLI for quota reads.
+	// Nil uses AGYPath and ReadAGYQuota.
+	DiscoverAGY func() string
+	AGYQuota    func(ctx context.Context, path string, now time.Time) (QuotaSnapshot, error)
 	// RunningProcessIDs lists Antigravity processes; nil inspects the system.
 	RunningProcessIDs func(ctx context.Context) ([]int, error)
 	// AppVersion is stamped into exported packs.
@@ -64,6 +69,17 @@ type Module struct {
 
 // NewModule returns a Module over store with production defaults.
 func NewModule(store *Store) *Module { return &Module{Store: store} }
+
+// AGYQuotaPath is the detected official CLI path, or empty if unavailable.
+func (m *Module) AGYQuotaPath() string {
+	if m.DiscoverAGY != nil {
+		return m.DiscoverAGY()
+	}
+	if dir := m.Store.GeminiHome(); dir != "" {
+		return AGYPath(filepath.Dir(dir))
+	}
+	return ""
+}
 
 func (m *Module) now() time.Time {
 	if m.Now != nil {
@@ -286,11 +302,8 @@ func safeImportFailureMessage(err error) string {
 // token, else the id_token claims, else userinfo (refreshing an expired
 // access token in memory first).
 func (m *Module) identify(ctx context.Context, cred Credential) (Identity, error) {
-	if account, ok := m.Store.AccountForLogin(cred); ok {
-		return account.Identity, nil
-	}
-	if claims := cred.IDTokenIdentity(); claims.Subject != "" && claims.Email != "" {
-		return claims, nil
+	if identity, err := m.identifyLocally(ctx, cred); err == nil {
+		return identity, nil
 	}
 	if cred.NeedsRefresh(m.now(), 0) {
 		refreshed, err := m.OAuth.Refresh(ctx, cred, m.now())
@@ -302,16 +315,30 @@ func (m *Module) identify(ctx context.Context, cred Credential) (Identity, error
 	return m.OAuth.Identify(ctx, cred)
 }
 
+func (m *Module) identifyLocally(_ context.Context, cred Credential) (Identity, error) {
+	if account, ok := m.Store.AccountForLogin(cred); ok {
+		return account.Identity, nil
+	}
+	if claims := cred.IDTokenIdentity(); claims.Subject != "" && claims.Email != "" {
+		return claims, nil
+	}
+	return Identity{}, ErrIdentityUnknown
+}
+
 // reconcileOfficialIdentity makes the library follow the official login:
 // its account becomes (or is added as) the current one. A missing or
 // malformed login clears the current account; an unreadable or
 // unidentified one leaves the index as it is.
 func (m *Module) reconcileOfficialIdentity(ctx context.Context, consuming bool) (AccountState, error) {
+	return m.reconcileOfficialIdentityWith(ctx, consuming, m.identify)
+}
+
+func (m *Module) reconcileOfficialIdentityWith(ctx context.Context, consuming bool, identify func(context.Context, Credential) (Identity, error)) (AccountState, error) {
 	previous, err := m.Store.LoadIndex()
 	if err != nil {
 		return AccountState{}, err
 	}
-	status, currentID, err := m.followOfficial(ctx, previous.CurrentAccountID)
+	status, currentID, err := m.followOfficial(ctx, previous.CurrentAccountID, identify)
 	if err != nil {
 		return AccountState{}, err
 	}
@@ -333,7 +360,7 @@ func (m *Module) reconcileOfficialIdentity(ctx context.Context, consuming bool) 
 	}, nil
 }
 
-func (m *Module) followOfficial(ctx context.Context, previousID string) (OfficialCredentialStatus, string, error) {
+func (m *Module) followOfficial(ctx context.Context, previousID string, identify func(context.Context, Credential) (Identity, error)) (OfficialCredentialStatus, string, error) {
 	data, err := m.Store.Official.Load(ctx)
 	if ctx.Err() != nil {
 		return OfficialCredentialStatus{}, "", ctx.Err()
@@ -353,7 +380,7 @@ func (m *Module) followOfficial(ctx context.Context, previousID string) (Officia
 	case err != nil:
 		return OfficialCredentialStatus{Kind: OfficialUnreadable}, previousID, nil
 	}
-	identity, err := m.identify(ctx, cred)
+	identity, err := identify(ctx, cred)
 	if err != nil {
 		if ctx.Err() != nil {
 			return OfficialCredentialStatus{}, "", ctx.Err()

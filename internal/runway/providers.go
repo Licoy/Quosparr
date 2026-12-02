@@ -223,6 +223,8 @@ const (
 	GeminiFailed
 	// GeminiQuotaOff: automatic quota reads are off and no reading is cached.
 	GeminiQuotaOff
+	// GeminiQuotaUnavailable: no permitted quota source is available.
+	GeminiQuotaUnavailable
 )
 
 // GeminiState is the Gemini view used by the status bar, widget and panel.
@@ -244,7 +246,7 @@ type GeminiState struct {
 	// GeminiSubscriptionRequired, "" when the service named none.
 	ValidationURL string
 	LastError     string
-	// Notice describes the cached reading while automatic reads are off.
+	// Notice describes a cached reading that is no longer updating.
 	Notice          string
 	Refreshing      bool
 	QuotaRefreshing bool
@@ -272,6 +274,7 @@ type GeminiAccountQuota struct {
 	UsedPercent int
 	ResetsAt    time.Time
 	UpdatedAt   time.Time
+	Notice      string
 }
 
 // GeminiRefreshMode distinguishes account sync from quota reads.

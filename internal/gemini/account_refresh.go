@@ -6,28 +6,74 @@ import (
 	"time"
 )
 
-// Refresh follows the official login and reads the quota of the targeted
-// accounts. Only RefreshScheduled honors the account's rate-limit backoff.
-// Per-account failures are in the outcomes.
+// Refresh follows the official login and reads quota through agy.
 func (m *Module) Refresh(ctx context.Context, target RefreshTarget) RefreshReport {
+	return m.RefreshWithCredentialFallback(ctx, target, nil)
+}
+
+// RefreshWithCredentialFallback reads quota through agy when installed. If
+// agy is absent, allowed must explicitly permit direct credential requests.
+// Only scheduled direct requests honor rate-limit backoff. Per-account
+// failures are in the outcomes.
+func (m *Module) RefreshWithCredentialFallback(ctx context.Context, target RefreshTarget, allowed func() bool) RefreshReport {
 	started := m.now()
 	if err := m.acquire(ctx); err != nil {
 		return RefreshReport{Target: target, StartedAt: started, FinishedAt: m.now()}
 	}
 	defer m.release()
+	refresh := quotaRefresh{agyPath: m.AGYQuotaPath(), allowed: allowed, scheduled: target.Kind == RefreshScheduled}
+	identify := m.identifyLocally
+	if refresh.directAllowed() {
+		identify = m.identify
+	}
+	state, err := m.reconcileOfficialIdentityWith(ctx, false, identify)
+	refresh.state = state
 	var outcomes []RefreshOutcome
-	state, err := m.reconcileOfficialIdentity(ctx, false)
 	if err != nil {
 		outcomes = []RefreshOutcome{{AccountID: refreshFailureAccountID(target), Err: err}}
 	} else {
-		for _, id := range refreshAccountIDs(target, state) {
+		ids := refreshAccountIDs(target, state)
+		if len(ids) == 0 && (target.Kind == RefreshCurrent || target.Kind == RefreshScheduled) {
+			if err := refresh.missingCurrentError(); err != nil {
+				outcomes = append(outcomes, RefreshOutcome{AccountID: "current", Err: err})
+			}
+		}
+		for _, id := range ids {
 			if ctx.Err() != nil {
 				break
 			}
-			outcomes = append(outcomes, m.refreshAccount(ctx, id, target.Kind))
+			outcomes = append(outcomes, m.refreshAccount(ctx, id, refresh))
 		}
 	}
 	return RefreshReport{Target: target, Outcomes: outcomes, StartedAt: started, FinishedAt: m.now()}
+}
+
+type quotaRefresh struct {
+	agyPath   string
+	allowed   func() bool
+	scheduled bool
+	state     AccountState
+}
+
+func (r quotaRefresh) directAllowed() bool {
+	return r.agyPath == "" && r.allowed != nil && r.allowed()
+}
+
+func (r quotaRefresh) missingCurrentError() error {
+	if r.agyPath == "" {
+		if !r.directAllowed() {
+			return ErrQuotaCredentialFallbackDisabled
+		}
+		return nil
+	}
+	switch r.state.Official.Kind {
+	case OfficialMissing:
+		return ErrOfficialCredentialMissing
+	case OfficialMalformed:
+		return ErrOfficialCredentialMalformed
+	default:
+		return ErrAGYIdentityUnverified
+	}
 }
 
 // Sync follows the official login without reading any quota.
@@ -77,55 +123,113 @@ func (m *Module) quota() QuotaFunc {
 	return client.Fetch
 }
 
-func (m *Module) refreshAccount(ctx context.Context, id string, target RefreshTargetKind) RefreshOutcome {
-	index, err := m.Store.LoadIndex()
+func (m *Module) refreshAccount(ctx context.Context, id string, refresh quotaRefresh) RefreshOutcome {
+	account, err := m.requireAccount(id)
 	if err != nil {
 		return RefreshOutcome{AccountID: id, Err: err}
 	}
-	account, ok := index.Account(id)
-	if !ok {
-		return RefreshOutcome{AccountID: id, Err: &AccountNotFoundError{ID: id}}
+	out := RefreshOutcome{AccountID: id, RetainedStaleSnapshot: len(account.CachedQuota) > 0}
+	isCurrent := id == refresh.state.CurrentAccountID
+	var snapshot QuotaSnapshot
+	switch {
+	case refresh.agyPath != "":
+		if !isCurrent {
+			out.Err = ErrQuotaInactiveAccount
+			return out
+		}
+		if refresh.state.Official.Identity == nil {
+			out.Err = ErrAGYIdentityUnverified
+			return out
+		}
+		snapshot, err = m.readVerifiedAGYQuota(ctx, id, refresh.agyPath)
+	case !refresh.directAllowed():
+		out.Err = ErrQuotaCredentialFallbackDisabled
+		return out
+	default:
+		if refresh.scheduled {
+			if wait := m.throttle.Wait(id, m.now()); wait > 0 {
+				out.Err = &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
+				return out
+			}
+		}
+		snapshot, err = m.readCredentialQuota(ctx, id, refresh)
 	}
-	retained := len(account.CachedQuota) > 0
-	if target == RefreshScheduled {
-		if wait := m.throttle.Wait(id, m.now()); wait > 0 {
-			err := &RateLimitedError{RetryAfter: wait, HasRetryAfter: true}
-			return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+	if err != nil {
+		out.Err = err
+		if errors.Is(err, ErrQuotaCredentialFallbackDisabled) || errors.Is(err, ErrAGYIdentityUnverified) {
+			return out
+		}
+		return m.refreshFailure(ctx, out, refresh.agyPath == "")
+	}
+	out.Snapshot, out.Err = m.cacheQuota(id, snapshot)
+	if out.Err == nil {
+		out.RetainedStaleSnapshot = false
+		if refresh.agyPath == "" {
+			m.throttle.Succeeded(id)
 		}
 	}
-	snapshot, err := m.readQuota(ctx, id, id == index.CurrentAccountID)
-	if err != nil {
-		return m.refreshFailure(ctx, id, err, retained)
-	}
-	raw, err := MarshalQuotaSnapshot(snapshot)
-	if err == nil {
-		var updated ManagedAccount
-		if updated, err = m.requireAccount(id); err == nil {
-			err = m.Store.UpdateMetadata(updated.ApplyQuota(raw, takenAt(snapshot, m.now())))
-		}
-	}
-	if err != nil {
-		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
-	}
-	m.throttle.Succeeded(id)
-	return RefreshOutcome{AccountID: id, Snapshot: raw}
+	return out
 }
 
-// readQuota reads the account with a fresh access token; a 401 forces one
-// token refresh and one retry, and a second 401 means signing in again.
-func (m *Module) readQuota(ctx context.Context, id string, isCurrent bool) (QuotaSnapshot, error) {
-	cred, err := m.freshCredential(ctx, id, isCurrent, false)
+func (m *Module) cacheQuota(id string, snapshot QuotaSnapshot) ([]byte, error) {
+	raw, err := MarshalQuotaSnapshot(snapshot)
+	if err != nil {
+		return nil, err
+	}
+	account, err := m.requireAccount(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Store.UpdateMetadata(account.ApplyQuota(raw, takenAt(snapshot, m.now()))); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// The CLI does not return an account identifier with its quota. Bind the
+// result to the official login checked before and after the command.
+func (m *Module) readVerifiedAGYQuota(ctx context.Context, id, path string) (QuotaSnapshot, error) {
+	if _, _, err := m.officialFor(ctx, id); err != nil {
+		return QuotaSnapshot{}, errors.Join(ErrAGYIdentityUnverified, err)
+	}
+	read := m.AGYQuota
+	if read == nil {
+		read = ReadAGYQuota
+	}
+	snapshot, err := read(ctx, path, m.now())
+	if ctx.Err() != nil {
+		return QuotaSnapshot{}, ctx.Err()
+	}
 	if err != nil {
 		return QuotaSnapshot{}, err
 	}
-	snapshot, err := m.quota()(ctx, cred.AccessToken)
+	if _, _, verifyErr := m.officialFor(ctx, id); verifyErr != nil {
+		return QuotaSnapshot{}, errors.Join(ErrAGYIdentityUnverified, verifyErr)
+	}
+	return snapshot, nil
+}
+
+// readCredentialQuota reads with a fresh access token. A 401 forces one
+// token refresh and retry while permission is still current.
+func (m *Module) readCredentialQuota(ctx context.Context, id string, refresh quotaRefresh) (QuotaSnapshot, error) {
+	fetch := func(force bool) (QuotaSnapshot, error) {
+		if !refresh.directAllowed() {
+			return QuotaSnapshot{}, ErrQuotaCredentialFallbackDisabled
+		}
+		cred, err := m.freshCredential(ctx, id, id == refresh.state.CurrentAccountID, force)
+		if err != nil {
+			return QuotaSnapshot{}, err
+		}
+		if !refresh.directAllowed() {
+			return QuotaSnapshot{}, ErrQuotaCredentialFallbackDisabled
+		}
+		return m.quota()(ctx, cred.AccessToken)
+	}
+	snapshot, err := fetch(false)
 	if !errors.Is(err, ErrUnauthorized) {
 		return snapshot, err
 	}
-	if cred, err = m.freshCredential(ctx, id, isCurrent, true); err != nil {
-		return QuotaSnapshot{}, err
-	}
-	snapshot, err = m.quota()(ctx, cred.AccessToken)
+	snapshot, err = fetch(true)
 	if errors.Is(err, ErrUnauthorized) {
 		return QuotaSnapshot{}, errors.Join(ErrAuthenticationRequired, err)
 	}
@@ -172,31 +276,39 @@ func (m *Module) freshCredential(ctx context.Context, id string, isCurrent, forc
 
 // refreshFailure persists the error code (and, for a validation request,
 // the link in the cached snapshot) and builds the outcome.
-func (m *Module) refreshFailure(ctx context.Context, id string, err error, retained bool) RefreshOutcome {
+func (m *Module) refreshFailure(ctx context.Context, outcome RefreshOutcome, direct bool) RefreshOutcome {
 	var (
 		limited    *RateLimitedError
 		validation *ValidationRequiredError
 		partial    *PartialWriteError
 	)
+	id, err := outcome.AccountID, outcome.Err
 	if errors.As(err, &partial) || errors.Is(err, context.Canceled) && ctx.Err() != nil {
-		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+		return outcome
 	}
-	if errors.As(err, &limited) {
+	if direct && errors.As(err, &limited) {
 		m.throttle.ObserveRateLimit(id, m.now(), limited)
 	}
+	result := outcome
 	account, lookupErr := m.requireAccount(id)
 	if lookupErr != nil {
-		return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+		result.Err = errors.Join(err, lookupErr)
+		return result
 	}
 	updated := account.ApplyError(ErrorCode(err), requiresReauth(err))
 	if errors.As(err, &validation) {
 		if raw, mErr := withValidation(account.CachedQuota, Validation{Reason: validation.Reason, URL: validation.URL}, m.now()); mErr == nil {
 			updated.CachedQuota = raw
-			retained = true
+		} else {
+			result.Err = errors.Join(err, mErr)
 		}
 	}
-	_ = m.Store.UpdateMetadata(updated)
-	return RefreshOutcome{AccountID: id, Err: err, RetainedStaleSnapshot: retained}
+	if saveErr := m.Store.UpdateMetadata(updated); saveErr != nil {
+		result.Err = errors.Join(result.Err, saveErr)
+		return result
+	}
+	result.RetainedStaleSnapshot = len(updated.CachedQuota) > 0
+	return result
 }
 
 func takenAt(s QuotaSnapshot, now time.Time) time.Time {

@@ -108,8 +108,113 @@ func geminiRuntimeIdle(t *testing.T, rt *liveApp) {
 	}
 }
 
+func TestGeminiQuotaRuntimeUsesPreferredSourceAndKeepsCache(t *testing.T) {
+	p := quietLivePreferences()
+	p.Language = store.LanguageEnglish
+	p.SelectedProvider, p.GeminiQuotaEnabled = store.ProviderGemini, false
+	rt := newGeminiQuotaRuntime(t, p, nil)
+	current := registerGeminiFixture(t, rt.geminiMod, "current", true)
+	inactive := registerGeminiFixture(t, rt.geminiMod, "other", false)
+	l := l10n.New("en")
+	const cli = "/test/bin/agy"
+	var installed atomic.Bool
+	rt.geminiMod.DiscoverAGY = func() string {
+		if installed.Load() {
+			return cli
+		}
+		return ""
+	}
+	quota := gemini.QuotaSnapshot{
+		UpdatedAt: time.Now(),
+		Buckets: []gemini.QuotaBucket{{ID: "g5", Family: gemini.FamilyGemini,
+			Window: gemini.WindowFiveHour, RemainingFraction: 0.5}},
+	}
+	var directReads, cliReads atomic.Int32
+	var cliUnsupported atomic.Bool
+	rt.geminiMod.Quota = func(context.Context, string) (gemini.QuotaSnapshot, error) {
+		directReads.Add(1)
+		return quota, nil
+	}
+	rt.geminiMod.AGYQuota = func(_ context.Context, path string, _ time.Time) (gemini.QuotaSnapshot, error) {
+		if path != cli {
+			t.Errorf("CLI path = %q, want %q", path, cli)
+		}
+		cliReads.Add(1)
+		if cliUnsupported.Load() {
+			return gemini.QuotaSnapshot{}, gemini.ErrAGYUnavailable
+		}
+		return quota, nil
+	}
+	rt.svc.Start(context.Background())
+	rt.panelActions(nil).RefreshSection(runway.SectionQuota)
+	geminiRuntimeIdle(t, rt)
+	blocked := l.Text(l10n.KeyGeminiQuotaCredentialFallbackDisabled)
+	if st := rt.svc.Snapshot().Gemini; st.Availability != runway.GeminiQuotaUnavailable || st.LastError != blocked {
+		t.Fatalf("unavailable state = %v, %q", st.Availability, st.LastError)
+	}
+	all := gemini.RefreshTarget{Kind: gemini.RefreshAll}
+	if msg := rt.geminiRefresh(l, all); !strings.Contains(msg, blocked) || directReads.Load() != 0 || cliReads.Load() != 0 {
+		t.Fatalf("unauthorized refresh = %q, reads %d/%d", msg, directReads.Load(), cliReads.Load())
+	}
+	p.GeminiQuotaCredentialFallback = true
+	rt.applyPreferences(p)
+	if msg := rt.geminiRefresh(l, all); msg != "" || directReads.Load() != 2 {
+		t.Fatalf("authorized refresh = %q, direct reads %d", msg, directReads.Load())
+	}
+	installed.Store(true)
+	onlyCurrent := l.Text(l10n.KeyGeminiQuotaInactiveAccount)
+	if msg := rt.geminiRefresh(l, all); !strings.Contains(msg, onlyCurrent) || cliReads.Load() != 1 || directReads.Load() != 2 {
+		t.Fatalf("CLI refresh = %q, reads %d/%d", msg, directReads.Load(), cliReads.Load())
+	}
+	st := rt.svc.Snapshot().Gemini
+	if q := st.AccountQuotas[inactive]; len(q.Meters) != 1 || q.Notice != onlyCurrent || st.Accounts.ActiveID != current {
+		t.Fatalf("inactive account quota = %+v, active = %q", q, st.Accounts.ActiveID)
+	}
+	cliUnsupported.Store(true)
+	rt.panelActions(nil).RefreshSection(runway.SectionQuota)
+	geminiRuntimeIdle(t, rt)
+	st = rt.svc.Snapshot().Gemini
+	if st.LastError != l.Text(l10n.KeyGeminiQuotaAGYUnsupported) || len(st.Meters) != 1 || cliReads.Load() != 2 || directReads.Load() != 2 {
+		t.Fatalf("CLI failure hid cache or triggered direct reads: error %q, reads %d/%d", st.LastError, directReads.Load(), cliReads.Load())
+	}
+	installed.Store(false)
+	p.GeminiQuotaCredentialFallback = false
+	rt.applyPreferences(p)
+	st = rt.svc.Snapshot().Gemini
+	if st.LastError != blocked || len(st.Meters) != 1 || !st.UpdatedAt.Equal(quota.UpdatedAt) || st.Widget.Availability != export.Available {
+		t.Fatalf("disabled authorization lost cache: state %v, reading %v, meters %d", st.Availability, st.UpdatedAt, len(st.Meters))
+	}
+}
+
+func TestGeminiAGYUnverifiedLoginShowsQuotaError(t *testing.T) {
+	p := quietLivePreferences()
+	p.Language = store.LanguageEnglish
+	rt := newGeminiQuotaRuntime(t, p, nil)
+	data, err := gemini.NewCredential("unrecognized", "fixture", "", time.Now().Add(time.Hour)).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.geminiMod.Store.Official.Install(context.Background(), data); err != nil {
+		t.Fatal(err)
+	}
+	rt.geminiMod.DiscoverAGY = func() string { return "/test/bin/agy" }
+	rt.geminiMod.AGYQuota = func(context.Context, string, time.Time) (gemini.QuotaSnapshot, error) {
+		t.Error("agy ran without a verified account")
+		return gemini.QuotaSnapshot{}, gemini.ErrAGYQuota
+	}
+	want := l10n.New("en").Text(l10n.KeyGeminiQuotaAGYIdentityUnverified)
+	if err := rt.geminiB.Refresh(context.Background(), runway.GeminiManual); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	st := rt.geminiB.State(time.Now())
+	if st.Availability != runway.GeminiFailed || st.LastError != want {
+		t.Fatalf("state = %v, error %q", st.Availability, st.LastError)
+	}
+}
+
 func TestGeminiAutomaticOffSyncFollowsOfficialLoginWithoutQuota(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.SelectedProvider, p.GeminiQuotaEnabled = store.ProviderGemini, false
 	rt := newGeminiQuotaRuntime(t, p, nil)
 	known := registerGeminiFixture(t, rt.geminiMod, "known", true)
@@ -145,6 +250,7 @@ func TestGeminiAutomaticOffSyncFollowsOfficialLoginWithoutQuota(t *testing.T) {
 
 func TestGeminiManualQuotaRefreshWorksWhileAutomaticIsOff(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.SelectedProvider, p.GeminiQuotaEnabled = store.ProviderGemini, false
 	rt := newGeminiQuotaRuntime(t, p, nil)
 	current := registerGeminiFixture(t, rt.geminiMod, "first", true)
@@ -229,6 +335,7 @@ func TestGeminiManualQuotaRefreshWorksWhileAutomaticIsOff(t *testing.T) {
 
 func TestGeminiManualRefreshDuringBackgroundFullRefresh(t *testing.T) {
 	p := quietLivePreferences()
+	p.GeminiQuotaCredentialFallback = true
 	p.SelectedProvider, p.GeminiQuotaEnabled = store.ProviderGemini, false
 	backgroundStarted, releaseBackground := make(chan struct{}), make(chan struct{})
 	rt := newGeminiQuotaRuntime(t, p, func(o *runway.Options) {

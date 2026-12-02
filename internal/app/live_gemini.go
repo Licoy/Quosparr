@@ -42,6 +42,7 @@ type geminiBridge struct {
 	onChange          func()
 	state             runway.GeminiState
 	refreshes         int
+	agyIdentityError  bool
 	lc                l10n.Localizer
 	prefs             store.Preferences
 	local             *gemini.SessionUsageSummary
@@ -51,6 +52,7 @@ type geminiBridge struct {
 	speedErr          error
 	generation        uint64
 	refreshMu         sync.Mutex
+	reloadMu          sync.Mutex
 	scanMu            sync.Mutex
 	sessions          gemini.SessionCache
 }
@@ -80,6 +82,9 @@ func (g *geminiBridge) Refresh(ctx context.Context, mode runway.GeminiRefreshMod
 		return ctx.Err()
 	}
 	err := g.refreshAccount(ctx, mode)
+	if ctx.Err() == nil {
+		g.setAGYIdentityError(err)
+	}
 	g.reload(true)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -106,11 +111,26 @@ func (g *geminiBridge) refreshAccount(ctx context.Context, mode runway.GeminiRef
 	default:
 		return g.mod.Sync(ctx)
 	}
-	report := g.mod.Refresh(ctx, gemini.RefreshTarget{Kind: kind})
+	report := g.mod.RefreshWithCredentialFallback(ctx, gemini.RefreshTarget{Kind: kind}, g.allowsCredentialQuota)
 	if len(report.Outcomes) > 0 {
 		return report.Outcomes[0].Err
 	}
 	return nil
+}
+
+func (g *geminiBridge) allowsCredentialQuota() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.prefs.GeminiQuotaCredentialFallback
+}
+
+func (g *geminiBridge) setAGYIdentityError(err error) {
+	g.mu.Lock()
+	g.agyIdentityError = errors.Is(err, gemini.ErrAGYIdentityUnverified)
+	g.mu.Unlock()
 }
 
 // RefreshLocal rescans the local Antigravity conversations without touching
@@ -163,7 +183,8 @@ func (g *geminiBridge) setPreferences(p store.Preferences, langs []string) {
 		g.state.Cost = nil
 	}
 	languageChanged := g.prefs.Language != p.Language
-	quotaChanged := g.prefs.GeminiQuotaEnabled != p.GeminiQuotaEnabled
+	quotaChanged := g.prefs.GeminiQuotaEnabled != p.GeminiQuotaEnabled ||
+		g.prefs.GeminiQuotaCredentialFallback != p.GeminiQuotaCredentialFallback
 	g.prefs = p.Clone()
 	g.lc = l10n.ForPreference(string(p.Language), langs)
 	g.mu.Unlock()
@@ -173,24 +194,35 @@ func (g *geminiBridge) setPreferences(p store.Preferences, langs []string) {
 }
 
 func (g *geminiBridge) reload(notify bool) {
+	g.reloadMu.Lock()
 	g.mu.Lock()
-	lc, mod, installed, quotaOn := g.lc, g.mod, g.installed, g.prefs.GeminiQuotaEnabled
+	lc, mod := g.lc, g.mod
+	opts := geminiViewOptions{clientInstalled: g.installed, automatic: g.prefs.GeminiQuotaEnabled,
+		credentialFallback: g.prefs.GeminiQuotaCredentialFallback, agyIdentityUnverified: g.agyIdentityError}
 	g.mu.Unlock()
-	next := buildGeminiState(mod, lc, installed, quotaOn)
+	next := buildGeminiState(mod, lc, opts)
 	g.mu.Lock()
 	next.Refreshing = g.refreshes > 0
 	g.applyLocalLocked(&next)
 	g.state = next
 	fn := g.onChange
 	g.mu.Unlock()
+	g.reloadMu.Unlock()
 	if notify && fn != nil {
 		fn()
 	}
 }
 
-// buildGeminiState reads the accounts and their cached quota. With reads
-// off the cached reading stays, with a notice naming its time.
-func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bool, quotaOn bool) runway.GeminiState {
+type geminiViewOptions struct {
+	clientInstalled       func() bool
+	automatic             bool
+	credentialFallback    bool
+	agyIdentityUnverified bool
+}
+
+// buildGeminiState reads the accounts and preserves their quota cache when
+// automatic reads are off or no quota source can refresh the account.
+func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, opts geminiViewOptions) runway.GeminiState {
 	st := runway.GeminiState{Availability: runway.GeminiNotLoggedIn}
 	if mod == nil || mod.Store == nil {
 		st.Availability = runway.GeminiNotInstalled
@@ -205,18 +237,42 @@ func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bo
 	}
 	st.Accounts.ActiveID = idx.CurrentAccountID
 	ordered := idx.OrderedAccounts()
+	agy := mod.AGYQuotaPath() != ""
+	st.AccountQuotas = geminiAccountQuotas(lc, ordered, func(id string) string {
+		switch {
+		case agy && id != idx.CurrentAccountID:
+			return lc.Text(l10n.KeyGeminiQuotaInactiveAccount)
+		case !agy && !opts.credentialFallback:
+			return lc.Text(l10n.KeyGeminiQuotaCredentialFallbackDisabled)
+		}
+		return ""
+	})
 	for _, account := range ordered {
-		st.Accounts.Sidebar = append(st.Accounts.Sidebar, geminiSidebarAccount(lc, account))
+		row := geminiSidebarAccount(lc, account)
+		if st.AccountQuotas[account.ID].Notice != "" {
+			row.LastError = ""
+		}
+		st.Accounts.Sidebar = append(st.Accounts.Sidebar, row)
 	}
-	st.AccountQuotas = geminiAccountQuotas(lc, ordered)
 	acc, ok := idx.Account(idx.CurrentAccountID)
-	if !ok {
-		if len(ordered) == 0 && installed != nil && !installed() {
+	if ok {
+		fillGeminiCurrentQuota(&st, lc, acc, opts.automatic)
+	} else {
+		if len(ordered) == 0 && !agy && opts.clientInstalled != nil && !opts.clientInstalled() {
 			st.Availability = runway.GeminiNotInstalled
 		}
 		st.LastError = geminiErrorText(lc, st.Availability)
-		return st
 	}
+	if agy && opts.agyIdentityUnverified {
+		st.LastError = lc.Text(l10n.KeyGeminiQuotaAGYIdentityUnverified)
+		if len(st.Meters) == 0 {
+			st.Availability = runway.GeminiFailed
+		}
+	}
+	return st
+}
+
+func fillGeminiCurrentQuota(st *runway.GeminiState, lc l10n.Localizer, acc gemini.ManagedAccount, automatic bool) {
 	st.Accounts.Display = codex.AccountDisplay{
 		Authenticated: !acc.RequiresReauth, AccountID: acc.ID,
 		DisplayName: acc.ResolvedDisplayName(), Email: acc.Email(),
@@ -228,21 +284,22 @@ func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bo
 		}
 	}
 	st.Availability = geminiAvailability(acc, snap)
-	if !quotaOn && st.Availability == runway.GeminiLoading {
+	if !automatic && st.Availability == runway.GeminiLoading {
 		st.Availability = runway.GeminiQuotaOff
 	}
 	st.LastError = geminiErrorText(lc, st.Availability)
 	if acc.LastError != "" && !acc.RequiresReauth {
 		st.LastError = geminiErrorCodeText(lc, acc.LastError)
 	}
-	if st.Availability == runway.GeminiQuotaOff {
-		return st
+	if blocked := st.AccountQuotas[acc.ID].Notice; blocked != "" {
+		st.Availability = runway.GeminiQuotaUnavailable
+		st.LastError = blocked
 	}
 	if acc.LastQuotaAt != nil {
 		st.UpdatedAt = *acc.LastQuotaAt
 	}
 	if snap == nil {
-		return st
+		return
 	}
 	if !snap.UpdatedAt.IsZero() {
 		st.UpdatedAt = snap.UpdatedAt
@@ -254,10 +311,13 @@ func buildGeminiState(mod *gemini.Module, lc l10n.Localizer, installed func() bo
 	st.Meters = geminiMeters(lc, *snap, st.UpdatedAt)
 	st.Details = geminiDetailLines(lc, *snap, st.UpdatedAt)
 	st.Detail = snap
-	if !quotaOn && !st.UpdatedAt.IsZero() {
-		st.Notice = lc.Textf(l10n.KeyGeminiQuotaOffStale, st.UpdatedAt.Local().Format("01-02 15:04"))
+	if !st.UpdatedAt.IsZero() {
+		if st.Availability == runway.GeminiQuotaUnavailable {
+			st.Notice = accountQuotaUpdatedText(lc, st.UpdatedAt)
+		} else if !automatic {
+			st.Notice = lc.Textf(l10n.KeyGeminiQuotaOffStale, st.UpdatedAt.Local().Format("01-02 15:04"))
+		}
 	}
-	return st
 }
 
 // geminiAvailability reads the stored error of the current account; a
@@ -339,6 +399,10 @@ func geminiErrorCodeText(lc l10n.Localizer, code string) string {
 		return lc.Text(l10n.KeyGeminiRateLimited)
 	case gemini.ErrorCodeQuotaParseFailed:
 		return lc.Text(l10n.KeyGeminiQuotaParseFailed)
+	case gemini.ErrorCodeAGYUnavailable:
+		return lc.Text(l10n.KeyGeminiQuotaAGYUnsupported)
+	case gemini.ErrorCodeAGYQuotaFailed:
+		return lc.Text(l10n.KeyGeminiQuotaAGYFailed)
 	case gemini.ErrorCodeTimeout:
 		return lc.Text(l10n.KeyGeminiRefreshFailed) + ": " + accountReasonText(lc, "timeout")
 	case gemini.ErrorCodeCancelled:
@@ -359,10 +423,10 @@ func geminiSidebarAccount(lc l10n.Localizer, account gemini.ManagedAccount) code
 	return row
 }
 
-func geminiAccountQuotas(lc l10n.Localizer, accounts []gemini.ManagedAccount) map[string]runway.GeminiAccountQuota {
+func geminiAccountQuotas(lc l10n.Localizer, accounts []gemini.ManagedAccount, notice func(string) string) map[string]runway.GeminiAccountQuota {
 	out := map[string]runway.GeminiAccountQuota{}
 	for _, account := range accounts {
-		q := runway.GeminiAccountQuota{TierKind: string(gemini.TierUnknown)}
+		q := runway.GeminiAccountQuota{TierKind: string(gemini.TierUnknown), Notice: notice(account.ID)}
 		if account.LastQuotaAt != nil {
 			q.UpdatedAt = *account.LastQuotaAt
 		}
@@ -392,7 +456,7 @@ func geminiWidget(st runway.GeminiState) *export.ProviderSnapshot {
 		Provider: export.ProviderGemini, Availability: geminiWidgetAvailability(st.Availability),
 		TokenSource: export.TokensThisMac,
 	}
-	if st.Availability == runway.GeminiRateLimited && len(st.Meters) > 0 {
+	if (st.Availability == runway.GeminiRateLimited || st.Availability == runway.GeminiQuotaUnavailable) && len(st.Meters) > 0 {
 		p.Availability = export.Available
 	}
 	if st.Plan != "" {
@@ -438,6 +502,7 @@ func (rt *liveApp) geminiReady() bool {
 
 func (rt *liveApp) geminiReload() {
 	if rt.geminiB != nil {
+		rt.geminiB.setAGYIdentityError(nil)
 		rt.geminiB.reload(true)
 	}
 }
@@ -527,7 +592,7 @@ func (rt *liveApp) geminiRefresh(l l10n.Localizer, target gemini.RefreshTarget) 
 	if !rt.geminiReady() {
 		return ""
 	}
-	report := rt.geminiMod.Refresh(context.Background(), target)
+	report := rt.geminiMod.RefreshWithCredentialFallback(context.Background(), target, rt.geminiB.allowsCredentialQuota)
 	rt.geminiReload()
 	return geminiRefreshMessage(l, report)
 }

@@ -39,7 +39,7 @@ Quosparr는 macOS, Windows, Linux용 네이티브 메뉴 막대 / 시스템 트�
 
 **Gemini**
 
-- Google Antigravity 클라이언트(새 데스크톱 App과 `agy` CLI)의 할당량: Gemini 모델과 Claude 모델 각각의 5시간·주간 창, Argon 주간 창의 남은 비율과 초기화 시간, 구독 등급(Free / Pro / Ultra)을 보여 줍니다. 설정 › 공급자 계정 › Gemini에서 자동 조회를 켜면 전체 새로고침 간격에 맞춰 현재 계정의 할당량을 조회합니다. 꺼도 마지막 조회 결과와 시각은 유지됩니다. 패널에서 현재 계정을 바로 새로고침하거나 Gemini 계정 목록에서 관리 계정을 개별 또는 일괄 새로고침할 수 있습니다. App과 `agy`가 꺼져 있어도 할당량을 조회할 수 있습니다. Antigravity 내부 Cloud Code API를 사용하므로 Google이 계정에 플래그를 지정할 수 있습니다.
+- Google Antigravity가 반환한 남은 할당량과 초기화 시각, 그리고 제공되는 경우 구독 등급을 표시합니다. 설정 › 공급자 계정 › Gemini의 자동 조회는 전체 새로고침 간격에 맞춰 현재 계정을 갱신합니다. 수동 새로고침은 이 간격을 기다리지 않고 실행할 수 있습니다. 공식 `agy` CLI가 설치되어 있으면 로그인한 계정만 갱신하며, 일괄 새로고침 시 다른 계정은 마지막 조회 결과를 유지합니다. CLI가 없는 경우 자격 증명으로 직접 조회하는 옵션을 켜면 관리 계정을 개별 또는 일괄 갱신할 수 있습니다. Google이 이 옵션을 사용한 계정에 플래그를 지정할 수 있습니다.
 - 계정: 브라우저로 Google에 로그인하거나 현재 로그인 가져오기, 자격 증명 JSON 붙여넣기, 계정 파일 가져오기를 지원합니다. 현재 로그인은 자동으로 추가되며 별칭, 정렬, 내보내기도 됩니다. 브라우저 로그인은 계정 라이브러리에만 추가합니다(라이브러리가 비어 있고 로그인도 없을 때의 첫 계정은 예외). 확인 후 전환하면 App과 `agy`가 함께 쓰는 시스템 자격 증명에 기록하며, macOS에서는 실행 중인 Antigravity 데스크톱 App을 전환할 때 다시 시작할 수 있고, Windows와 Linux의 App과 실행 중인 `agy`는 직접 다시 시작해야 합니다.
 - App과 `agy`의 로컬 세션에서 토큰 사용량, API 환산 비용, 히트맵, 최근 세션, 속도 분석을 보여 줍니다. 비용은 models.dev 가격으로 추정하며 Gemini 모델은 Google 가격, Antigravity의 Claude 모델은 Anthropic 가격을 씁니다. 내장 가격표가 없어 가격 카탈로그를 동기화한 뒤에 비용이 표시되며, 알 수 없는 모델은 정확한 비용을 주지 않습니다.
 
@@ -173,7 +173,7 @@ Linux에는 GTK3, AppIndicator, 트레이를 지원하는 데스크톱, 프록�
 - **Codex API 환산 비용**: 내장 가격표 `openai-builtin-2026-09-27`로 계산한 로컬 세션 로그 기반 비용이며, 지원되는 현재 요금은 models.dev에서 가져오고 검증된 내장 규칙을 유지합니다. 알 수 없는 모델은 정확한 비용으로 보고하지 않습니다.
 - **Claude 구독 사용량**: 문서화되지 않은 OAuth usage 엔드포인트이며, 현재 Claude 구독만 나타냅니다. 공식 결제 API로 쓰지 않습니다. 브라우저 쿠키나 Console API 청구서는 읽지 않습니다. Desktop 프로필은 위의 별도로 명시적 확인을 받은 기능에서만 관리합니다.
 - **Claude API 환산 비용**: Claude Code 로컬 세션 로그와 가격표 `anthropic-builtin-2026-10-14`로 계산합니다. 같은 답변은 메시지 ID로 한 번만 셉니다. 캐시 쓰기는 5분과 1시간으로 나누고 Fast 요금은 따로 둡니다. 알 수 없는 모델은 정확한 비용을 보고하지 않습니다. 일 경계는 로컬 시간대입니다.
-- **Gemini 할당량**: 자동 조회는 기본으로 켜져 있으며, 전체 새로고침 간격에 맞춰 현재 계정의 할당량을 조회합니다. Antigravity 클라이언트가 쓰는 문서화되지 않은 Cloud Code 엔드포인트(`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`)를 사용하며, 한 번 읽을 때 요청은 두 개(`loadCodeAssist`, `retrieveUserQuotaSummary`)뿐이고 계정 온보딩은 하지 않습니다. 토큰은 Google OAuth(`oauth2.googleapis.com`)로 갱신하고, 계정 정보는 ID 토큰이나 Google userinfo에서 얻습니다. 공식 결제 API로 쓰지 않습니다. 구독 등급은 유료 등급, 없으면 현재 등급을 씁니다. Google이 인증이나 구독을 요구하면 이전 값을 유지합니다.
+- **Gemini 할당량**: 자동 조회는 기본으로 켜져 있습니다. Quosparr는 설치된 `agy` CLI가 현재 Antigravity 계정에 반환한 JSON 사용량 데이터에서 제공되는 항목을 표시합니다. 할당량을 조회할 수 없으면 이전 조회 결과를 유지합니다. 직접 조회는 기본으로 꺼져 있으며 CLI가 없을 때 사용자가 켠 경우에만 실행됩니다. 문서화되지 않은 Cloud Code 엔드포인트(`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`)에서 `loadCodeAssist`와 `retrieveUserQuotaSummary`를 호출하며 Google OAuth(`oauth2.googleapis.com`)로 토큰을 갱신합니다. 직접 조회로 계정 온보딩을 진행하지 않습니다.
 - **Gemini API 환산 비용**: App(`~/.gemini/antigravity`)과 `agy`(`~/.gemini/antigravity-cli`)의 로컬 대화 데이터베이스에서 토큰 사용량을 읽으며 항상 비공개 임시 사본을 씁니다. 동기화된 models.dev 카탈로그로만 계산하고(Gemini 모델은 Google 가격, Claude 모델은 Anthropic 가격), Anthropic 캐시 쓰기와 알 수 없는 모델은 정확한 비용을 보고하지 않습니다. 암호화된 대화는 읽을 수 없는 것으로 셉니다.
 - **Grok 할당량**: 공식 CLI chat-proxy `/v1/billing?format=credits` 엔드포인트만 사용합니다. 브라우저 쿠키, 로컬 로그에서 추정한 할당량, API 결제는 섞지 않습니다.
 - **Grok API 환산 비용**: 로컬 `turn_completed` 사용량을 `xai-builtin-2026-09-27`로 계산하며 입력, 캐시, 출력, 긴 컨텍스트 요금을 포함합니다. `costUsdTicks`는 구독 회계이므로 API 환산 비용으로 쓰지 않습니다.

@@ -17,6 +17,11 @@ func geminiKnownReason(l l10n.Localizer, err error) string {
 		key l10n.Key
 	}{
 		{gemini.ErrNotInstalled, l10n.KeyGeminiNotInstalled},
+		{gemini.ErrQuotaCredentialFallbackDisabled, l10n.KeyGeminiQuotaCredentialFallbackDisabled},
+		{gemini.ErrQuotaInactiveAccount, l10n.KeyGeminiQuotaInactiveAccount},
+		{gemini.ErrAGYUnavailable, l10n.KeyGeminiQuotaAGYUnsupported},
+		{gemini.ErrAGYQuota, l10n.KeyGeminiQuotaAGYFailed},
+		{gemini.ErrAGYIdentityUnverified, l10n.KeyGeminiQuotaAGYIdentityUnverified},
 		{gemini.ErrIdentityUnknown, l10n.KeyGeminiOAuthIdentity},
 		{gemini.ErrLoginIdentity, l10n.KeyGeminiOAuthIdentity},
 		{gemini.ErrLoginPortInUse, l10n.KeyGeminiOAuthPort},

@@ -31,7 +31,11 @@ func (a *App) geminiAccountsPage(c *ui.Context, l l10n.Localizer, prefs store.Pr
 			for _, acc := range grokDisplayOrder(view) {
 				a.geminiAccountCard(c, l, prefs, snap, acc, ac)
 			}
-			accountsNotice(c, []string{view.Message}, snap.Gemini.LastError)
+			failure := snap.Gemini.LastError
+			if snap.Gemini.Availability == runway.GeminiQuotaUnavailable {
+				failure = "" // The account rows already explain why.
+			}
+			accountsNotice(c, []string{view.Message}, failure)
 		})
 	})
 }

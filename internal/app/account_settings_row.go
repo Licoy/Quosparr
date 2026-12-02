@@ -86,11 +86,15 @@ func accountSettingsStatus(c *ui.Context, l l10n.Localizer, v accountIdentityVie
 			key = l10n.KeyGeminiReauthRequired
 		}
 		ui.Text(c, l.Text(key)).FontSize(11).TextColor(c.Theme().Danger)
-		return
+		if v.provider != store.ProviderGemini {
+			return
+		}
 	} else if acc.LastError != "" {
 		diag := privateSiteText(v.privacy, acc.LastError, acc.APIBaseURL)
 		ui.Text(c, diag).FontSize(11).TextColor(sys(c.Theme(), sysOrange)).MaxLines(2).Tooltip(diag)
-		return
+		if v.provider != store.ProviderGemini {
+			return
+		}
 	}
 	view := v.quotaOptions()
 	switch {

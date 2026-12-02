@@ -54,16 +54,21 @@
 // new refresh token or id_token keeps the old ones. invalid_grant means the
 // user has to sign in again.
 //
-// RefreshCurrent, RefreshAccount and RefreshAll read quota on demand using
-// Cloud Code's internal endpoints. RefreshAll reads each managed account
-// in order, even without a current login. Quota reads work with the clients
-// stopped and can run consecutively. RefreshScheduled reads the current
-// account and honors its HTTP 429 backoff. Skipped scheduled reads keep the
-// cached quota and do not record a new account error. A non-current account
-// is read with its managed copy and never touches the official login. Sync
-// follows the official login without reading quota.
+// When installed, agy reads quota for the locally identified official
+// account. The CLI output is attributed only if its official login still
+// matches that account. RefreshAll skips other accounts and leaves their
+// cache and metadata intact. Sync follows the official login without
+// reading quota and can resolve accounts that lack a local identity.
 //
-// A quota reading is exactly two requests: loadCodeAssist, then
+// Direct credential requests to Cloud Code require explicit opt-in and an
+// absent agy CLI. On that path RefreshAll reads each managed account in
+// order, even without a current login. A non-current account uses its
+// managed copy. An installed CLI's failure does not trigger a direct read.
+// RefreshCurrent, RefreshAccount and RefreshAll are on-demand operations.
+// RefreshScheduled reads the current account and honors direct HTTP 429
+// backoff. Skipped reads retain cached quota without recording an error.
+//
+// A direct quota reading is exactly two requests: loadCodeAssist, then
 // retrieveUserQuotaSummary. Accounts are never onboarded and the model list
 // is never requested; snapshots cached by earlier versions may still carry
 // models. Requests go to the daily Cloud Code host unless the account uses

@@ -94,6 +94,7 @@ func readPreferences(r *reader) Preferences {
 	p.DisableMainPanelAnimation = r.bool("disableMainPanelAnimation", p.DisableMainPanelAnimation)
 	p.ShareCodexDesktopProjects = r.bool("shareCodexDesktopProjects", p.ShareCodexDesktopProjects)
 	p.GeminiQuotaEnabled = r.bool("geminiQuotaEnabled", p.GeminiQuotaEnabled)
+	p.GeminiQuotaCredentialFallback = r.bool("geminiQuotaCredentialFallback", p.GeminiQuotaCredentialFallback)
 	return p
 }
 

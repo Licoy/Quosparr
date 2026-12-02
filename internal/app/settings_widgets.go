@@ -6,16 +6,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// rowFunc adds one row to a settings group: a label with a muted
-// description at the left, its control at the right.
-type rowFunc func(label, detail string, control func())
+// rowFunc adds a label and its hints on the left, and a control on the right.
+type rowFunc func(label, detail string, control func(), hints ...func())
 
 // settingsGroup is a section of settings, one per row of its box.
 func settingsGroup(c *ui.Context, title, subtitle string, header func(), rows func(row rowFunc)) {
 	t := c.Theme()
 	settingsSection(c, title, subtitle, header, func() {
 		first := true
-		rows(func(label, detail string, control func()) {
+		rows(func(label, detail string, control func(), hints ...func()) {
 			if !first {
 				ui.Box(c).Height(1).Background(pal(t).Line)
 			}
@@ -27,6 +26,9 @@ func settingsGroup(c *ui.Context, title, subtitle string, header func(), rows fu
 					}
 					if detail != "" {
 						ui.Text(c, detail).FontSize(11).TextColor(t.TextMuted)
+					}
+					for _, hint := range hints {
+						hint()
 					}
 				})
 				if control != nil {

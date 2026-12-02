@@ -18,6 +18,8 @@ const (
 	ErrorCodeTimeout               = "timeout"
 	ErrorCodeRateLimited           = "rate_limited"
 	ErrorCodeQuotaParseFailed      = "quota_parse_failed"
+	ErrorCodeAGYUnavailable        = "agy_unavailable"
+	ErrorCodeAGYQuotaFailed        = "agy_quota_failed"
 	ErrorCodeRefreshFailed         = "refresh_failed"
 	ErrorCodeCancelled             = "cancelled"
 	failureImportFailed            = "import failed"
@@ -56,6 +58,12 @@ var (
 	ErrQuotaParse = errors.New("gemini: quota response could not be parsed")
 	// ErrQuotaSnapshotJSON: a cached snapshot is not valid snapshot JSON.
 	ErrQuotaSnapshotJSON = errors.New("gemini: quota snapshot is invalid")
+	// ErrQuotaCredentialFallbackDisabled: agy is absent and credential use is off.
+	ErrQuotaCredentialFallbackDisabled = errors.New("gemini: direct credential quota reads are disabled")
+	// ErrQuotaInactiveAccount: agy can only read the current Antigravity account.
+	ErrQuotaInactiveAccount = errors.New("gemini: agy quota is only available for the current account")
+	// ErrAGYIdentityUnverified: the official login could not be matched locally.
+	ErrAGYIdentityUnverified = fmt.Errorf("Antigravity CLI quota: %w", ErrIdentityUnknown)
 )
 
 // Login errors.
@@ -218,6 +226,10 @@ func ErrorCode(err error) string {
 		return ErrorCodeTimeout
 	case errors.Is(err, ErrQuotaParse):
 		return ErrorCodeQuotaParseFailed
+	case errors.Is(err, ErrAGYUnavailable):
+		return ErrorCodeAGYUnavailable
+	case errors.Is(err, ErrAGYQuota):
+		return ErrorCodeAGYQuotaFailed
 	}
 	return ErrorCodeRefreshFailed
 }

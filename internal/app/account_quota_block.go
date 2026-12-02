@@ -274,11 +274,14 @@ func accountWindowTitle(l l10n.Localizer, minutes int) string {
 // balances.
 func geminiQuotaBlock(c *ui.Context, l l10n.Localizer, q *runway.GeminiAccountQuota, view accountQuotaOptions) {
 	ui.Column(c).Gap(10).Children(func() {
-		if q == nil || len(q.Meters) == 0 {
-			dimText(c, l.Text(l10n.KeyGeminiNoQuotaData))
-		}
 		if q == nil {
+			dimText(c, l.Text(l10n.KeyGeminiNoQuotaData))
 			return
+		}
+		if q.Notice != "" {
+			dimText(c, q.Notice)
+		} else if len(q.Meters) == 0 {
+			dimText(c, l.Text(l10n.KeyGeminiNoQuotaData))
 		}
 		accountMeters(c, view, len(q.Meters), func(i int) {
 			accountMeter(c, l, projectedAccountMeter(q.Meters[i], view.current), view)
