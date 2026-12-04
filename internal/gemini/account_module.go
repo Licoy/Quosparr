@@ -54,6 +54,8 @@ type Module struct {
 	// Nil uses AGYPath and ReadAGYQuota.
 	DiscoverAGY func() string
 	AGYQuota    func(ctx context.Context, path string, now time.Time) (QuotaSnapshot, error)
+	// AGYTier reads the plan through the CLI's ACP server; nil uses ReadAGYTier.
+	AGYTier func(ctx context.Context, path, method string) (Tier, error)
 	// RunningProcessIDs lists Antigravity processes; nil inspects the system.
 	RunningProcessIDs func(ctx context.Context) ([]int, error)
 	// AppVersion is stamped into exported packs.

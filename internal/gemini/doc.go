@@ -60,6 +60,18 @@
 // cache and metadata intact. Sync follows the official login without
 // reading quota and can resolve accounts that lack a local identity.
 //
+// The usage output has no plan, so an agy reading takes it from the CLI's
+// ACP server ("agy acp"): initialize, and only when it announces
+// _meta.antigravity.tier, authenticate, whose response carries
+// _meta.antigravity.tier {id, name}; the id goes through the tier rule below.
+// The server persists the authenticate method in
+// antigravity-cli/cache/acp-auth-state.json, so a saved oauth-personal or
+// oauth-business choice is reused, any other saved method skips the request,
+// and with nothing saved only a consumer login (auth_method "consumer" or
+// unset) asks with oauth-personal. Scheduled reads reuse a known cached plan;
+// an ACP failure keeps the cached plan and never fails the quota reading. The
+// plan falls under the same before-and-after login check as the quota.
+//
 // Direct credential requests to Cloud Code require explicit opt-in and an
 // absent agy CLI. On that path RefreshAll reads each managed account in
 // order, even without a current login. A non-current account uses its

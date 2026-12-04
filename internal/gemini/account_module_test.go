@@ -49,6 +49,7 @@ func newModuleEnv(t *testing.T) moduleEnv {
 		Store: env.store, OAuth: o.client(), Quota: q.fetch,
 		RunningProcessIDs: func(context.Context) ([]int, error) { return nil, nil },
 		Now:               func() time.Time { return testNow },
+		AGYTier:           func(context.Context, string, string) (Tier, error) { return Tier{}, ErrAGYUnavailable },
 	}
 	return moduleEnv{testEnv: env, module: m, oauth: o, quota: q}
 }

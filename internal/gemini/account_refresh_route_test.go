@@ -3,6 +3,8 @@ package gemini
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -92,6 +94,90 @@ func TestQuotaRoutingAGYReadsOnlyCurrentAccount(t *testing.T) {
 	if wait := e.module.throttle.Wait(current.ID, testNow); wait != RateLimitBackoffStart {
 		t.Fatalf("CLI success cleared direct rate-limit backoff: %s", wait)
 	}
+}
+
+func TestQuotaRoutingAGYAddsPlanFromACP(t *testing.T) {
+	ctx := context.Background()
+	e := newModuleEnv(t)
+	e.store.geminiHome = filepath.Join(e.home, officialDirName)
+	current := e.login(t, "current", "current@example.com", "r-current")
+	e.module.DiscoverAGY = func() string { return quotaTestAGYPath }
+	e.module.AGYQuota = func(_ context.Context, _ string, now time.Time) (QuotaSnapshot, error) {
+		return QuotaSnapshot{Tier: Tier{Kind: TierUnknown}, Source: SourceAGY, UpdatedAt: now}, nil
+	}
+	calls := 0
+	reply := func() (Tier, error) { return Tier{Kind: TierUltra, ID: "g1-ultra-tier", Name: "Google AI Ultra"}, nil }
+	e.module.AGYTier = func(_ context.Context, path, method string) (Tier, error) {
+		if path != quotaTestAGYPath || method != acpMethodPersonal {
+			t.Fatalf("ACP plan read with %s, %s", path, method)
+		}
+		calls++
+		return reply()
+	}
+	refresh := func(kind RefreshTargetKind) RefreshOutcome {
+		t.Helper()
+		report := e.module.Refresh(ctx, RefreshTarget{Kind: kind})
+		if len(report.Outcomes) != 1 {
+			t.Fatalf("outcomes = %+v", report.Outcomes)
+		}
+		return report.Outcomes[0]
+	}
+	tierOf := func(out RefreshOutcome) TierKind {
+		t.Helper()
+		snapshot, err := ParseQuotaSnapshot(out.Snapshot)
+		if out.Err != nil || err != nil {
+			t.Fatalf("outcome = %+v, %v", out, err)
+		}
+		return snapshot.Tier.Kind
+	}
+
+	// Without a known plan even a scheduled read asks.
+	if kind := tierOf(refresh(RefreshScheduled)); kind != TierUltra || calls != 1 {
+		t.Fatalf("first scheduled read: tier %s, ACP reads %d", kind, calls)
+	}
+	// A known plan is reused by scheduled reads only.
+	if kind := tierOf(refresh(RefreshScheduled)); kind != TierUltra || calls != 1 {
+		t.Fatalf("second scheduled read: tier %s, ACP reads %d", kind, calls)
+	}
+	reply = func() (Tier, error) { return Tier{Kind: TierPro, ID: "g1-pro-tier"}, nil }
+	if kind := tierOf(refresh(RefreshCurrent)); kind != TierPro || calls != 2 {
+		t.Fatalf("manual read: tier %s, ACP reads %d", kind, calls)
+	}
+	// A failed or empty answer keeps the cached plan.
+	for _, failure := range []func() (Tier, error){
+		func() (Tier, error) { return Tier{}, ErrAGYTierUnsupported },
+		func() (Tier, error) { return Tier{Kind: TierUnknown}, nil },
+	} {
+		reply = failure
+		if kind := tierOf(refresh(RefreshCurrent)); kind != TierPro {
+			t.Fatalf("failed ACP read replaced the cached plan with %s", kind)
+		}
+	}
+	if calls != 4 {
+		t.Fatalf("ACP reads = %d", calls)
+	}
+	// A saved non-Google ACP method is left alone and the plan is not asked.
+	writeFile(t, filepath.Join(e.store.geminiHome, "antigravity-cli", "cache", "acp-auth-state.json"), []byte(`{"methodId":"gemini-api-key"}`))
+	if kind := tierOf(refresh(RefreshCurrent)); kind != TierPro || calls != 4 {
+		t.Fatalf("saved API key method: tier %s, ACP reads %d", kind, calls)
+	}
+	if err := os.Remove(filepath.Join(e.store.geminiHome, "antigravity-cli", "cache", "acp-auth-state.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The plan is bound to the same login check as the quota.
+	cached, err := e.module.requireAccount(current.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply = func() (Tier, error) {
+		e.setOfficial(credJSON(t, "another", "r-another", "", testNow.Add(-time.Hour)))
+		return Tier{Kind: TierFree, ID: "free-tier"}, nil
+	}
+	if out := refresh(RefreshCurrent); !errors.Is(out.Err, ErrAGYIdentityUnverified) {
+		t.Fatalf("login change during the ACP read: %+v", out)
+	}
+	assertRouteTestCache(t, e, cached)
 }
 
 func TestQuotaRoutingAGYErrorKeepsCacheWithoutDirectRequests(t *testing.T) {

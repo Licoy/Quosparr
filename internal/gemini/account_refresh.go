@@ -141,7 +141,7 @@ func (m *Module) refreshAccount(ctx context.Context, id string, refresh quotaRef
 			out.Err = ErrAGYIdentityUnverified
 			return out
 		}
-		snapshot, err = m.readVerifiedAGYQuota(ctx, id, refresh.agyPath)
+		snapshot, err = m.readVerifiedAGYQuota(ctx, id, refresh.agyPath, refresh.scheduled)
 	case !refresh.directAllowed():
 		out.Err = ErrQuotaCredentialFallbackDisabled
 		return out
@@ -187,9 +187,10 @@ func (m *Module) cacheQuota(id string, snapshot QuotaSnapshot) ([]byte, error) {
 }
 
 // The CLI does not return an account identifier with its quota. Bind the
-// result to the official login checked before and after the command.
-func (m *Module) readVerifiedAGYQuota(ctx context.Context, id, path string) (QuotaSnapshot, error) {
-	if _, _, err := m.officialFor(ctx, id); err != nil {
+// result, plan included, to the official login checked before and after.
+func (m *Module) readVerifiedAGYQuota(ctx context.Context, id, path string, scheduled bool) (QuotaSnapshot, error) {
+	_, official, err := m.officialFor(ctx, id)
+	if err != nil {
 		return QuotaSnapshot{}, errors.Join(ErrAGYIdentityUnverified, err)
 	}
 	read := m.AGYQuota
@@ -203,10 +204,44 @@ func (m *Module) readVerifiedAGYQuota(ctx context.Context, id, path string) (Quo
 	if err != nil {
 		return QuotaSnapshot{}, err
 	}
+	if snapshot.Tier.Kind == "" || snapshot.Tier.Kind == TierUnknown {
+		snapshot.Tier = m.agyTier(ctx, id, path, official.AuthMethod, scheduled)
+		if ctx.Err() != nil {
+			return QuotaSnapshot{}, ctx.Err()
+		}
+	}
 	if _, _, verifyErr := m.officialFor(ctx, id); verifyErr != nil {
 		return QuotaSnapshot{}, errors.Join(ErrAGYIdentityUnverified, verifyErr)
 	}
 	return snapshot, nil
+}
+
+// agyTier is the plan of an agy quota reading, which itself has none.
+// Scheduled reads reuse a known cached plan; other reads ask the CLI's ACP
+// server and keep the cached plan when it has no answer.
+func (m *Module) agyTier(ctx context.Context, id, path, authMethod string, scheduled bool) Tier {
+	cached := Tier{Kind: TierUnknown}
+	if account, err := m.requireAccount(id); err == nil && len(account.CachedQuota) > 0 {
+		if s, err := ParseQuotaSnapshot(account.CachedQuota); err == nil {
+			cached = s.Tier
+		}
+	}
+	if scheduled && cached.Kind != TierUnknown {
+		return cached
+	}
+	method := agyACPMethod(m.Store.GeminiHome(), authMethod)
+	if method == "" {
+		return cached
+	}
+	read := m.AGYTier
+	if read == nil {
+		read = ReadAGYTier
+	}
+	tier, err := read(ctx, path, method)
+	if err != nil || tier.Kind == "" || tier.Kind == TierUnknown {
+		return cached
+	}
+	return tier
 }
 
 // readCredentialQuota reads with a fresh access token. A 401 forces one
