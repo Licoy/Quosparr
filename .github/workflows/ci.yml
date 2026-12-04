@@ -71,14 +71,32 @@ jobs:
       # and checks. Do not preinstall it with Chocolatey: its community
       # feed returns 503 often enough to fail the job before packaging.
       # mygo loads GTK through versioned sonames and the build has no cgo, so
-      # runtime packages are enough. The step timeout stops a mirror outage
-      # from stalling the job on 20-second DNS retries for every package.
+      # runtime packages are enough. Bound each network fetch separately from
+      # local dpkg installation so a stalled mirror triggers a clean fallback
+      # instead of eating the whole step timeout.
       - name: Install Linux desktop runtime dependencies
         if: runner.os == 'Linux'
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y libgtk-3-0t64 libayatana-appindicator3-1 fonts-noto-cjk
+          opts=(
+            -o Acquire::Retries=2
+            -o Acquire::http::Timeout=20
+            -o Acquire::https::Timeout=20
+            -o DPkg::Lock::Timeout=30
+          )
+          pkgs=(libgtk-3-0t64 libayatana-appindicator3-1 fonts-noto-cjk)
+          for attempt in 1 2; do
+            if sudo timeout --kill-after=10s 45s apt-get "${opts[@]}" update \
+              && sudo timeout --kill-after=10s 90s apt-get "${opts[@]}" install -y --no-install-recommends --download-only "${pkgs[@]}"; then
+              break
+            fi
+            [[ "$attempt" -lt 2 ]] || exit 1
+            echo "apt fetch failed on attempt $attempt; retrying" >&2
+            if [[ -f /etc/apt/apt-mirrors.txt ]] && grep -qEv '^[[:space:]]*(#|$)|azure\.archive\.ubuntu\.com' /etc/apt/apt-mirrors.txt; then
+              sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+            fi
+          done
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=30 install -y --no-install-recommends --no-download "${pkgs[@]}"
       - name: Test without desktop interaction
         shell: bash
         run: |
