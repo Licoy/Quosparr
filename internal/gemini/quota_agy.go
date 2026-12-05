@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/licoy/quosparr/internal/netx"
 	"github.com/licoy/quosparr/internal/platform"
 )
 
@@ -67,9 +68,14 @@ func ReadAGYQuota(ctx context.Context, path string, now time.Time) (QuotaSnapsho
 	if !filepath.IsAbs(path) {
 		return QuotaSnapshot{}, ErrAGYUnavailable
 	}
+	network, err := netx.Resolve(ctx)
+	if err != nil {
+		return QuotaSnapshot{}, err
+	}
+	parentCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, quotaTimeout)
 	defer cancel()
-	raw, err := runAGY(ctx, path, "--version")
+	raw, err := runAGY(ctx, path, nil, "--version")
 	if err != nil {
 		return QuotaSnapshot{}, err
 	}
@@ -83,18 +89,28 @@ func ReadAGYQuota(ctx context.Context, path string, now time.Time) (QuotaSnapsho
 		// the persisted setting turns them off. Unsupported flags fail at startup.
 		args = []string{"--settings", `{"disableSlashCommands":false}`, "-p", "/usage", "--output-format", "json"}
 	}
-	raw, err = runAGY(ctx, path, args...)
+	bridge, err := network.StartProxyBridge(ctx)
 	if err != nil {
+		return QuotaSnapshot{}, err
+	}
+	defer func() { _ = bridge.Close() }()
+	raw, err = runAGY(ctx, path, bridge.Env(), args...)
+	if err != nil {
+		if parentCtx.Err() == nil && !errors.Is(err, ErrAuthenticationRequired) && !errors.Is(err, ErrAGYUnavailable) {
+			if proxyErr := bridge.Err(); proxyErr != nil {
+				return QuotaSnapshot{}, proxyErr
+			}
+		}
 		return QuotaSnapshot{}, err
 	}
 	return parseAGYQuota(raw, now)
 }
 
-func runAGY(ctx context.Context, path string, args ...string) ([]byte, error) {
+func runAGY(ctx context.Context, path string, proxyEnv []string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	platform.HideConsoleWindow(cmd)
 	cmd.WaitDelay = time.Second
-	cmd.Env = slices.DeleteFunc(cmd.Environ(), agyAuthEnv)
+	cmd.Env = agyEnv(cmd.Environ(), proxyEnv)
 	var stdout, stderr agyOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -118,12 +134,19 @@ func runAGY(ctx context.Context, path string, args ...string) ([]byte, error) {
 	return stdout.data.Bytes(), nil
 }
 
-// The quota is attributed to the saved Google sign-in. Avoid letting process
-// environment overrides select a different account or move its credential store.
-func agyAuthEnv(variable string) bool {
+func agyEnv(base, extra []string) []string {
+	env := slices.DeleteFunc(slices.Clone(base), agyFilteredEnv)
+	return append(env, extra...)
+}
+
+// The quota is attributed to the saved Google sign-in and routed through
+// Quosparr's netx proxy. Strip auth overrides and inherited proxy variables
+// (both cases, since lowercase https_proxy overrides HTTPS_PROXY in agy).
+func agyFilteredEnv(variable string) bool {
 	name, _, _ := strings.Cut(variable, "=")
 	switch strings.ToUpper(name) {
-	case "AGY_ADC_AUTH", "GEMINI_API_KEY", "ANTIGRAVITY_GEMINI_DIR":
+	case "AGY_ADC_AUTH", "GEMINI_API_KEY", "ANTIGRAVITY_GEMINI_DIR",
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	}
 	return false

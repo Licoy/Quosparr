@@ -8,9 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"time"
 
+	"github.com/licoy/quosparr/internal/netx"
 	"github.com/licoy/quosparr/internal/platform"
 )
 
@@ -33,12 +33,22 @@ func ReadAGYTier(ctx context.Context, path, method string) (Tier, error) {
 	if !filepath.IsAbs(path) || method == "" {
 		return Tier{}, ErrAGYUnavailable
 	}
+	network, err := netx.Resolve(ctx)
+	if err != nil {
+		return Tier{}, err
+	}
+	parentCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, agyTierTimeout)
 	defer cancel()
+	bridge, err := network.StartProxyBridge(ctx)
+	if err != nil {
+		return Tier{}, err
+	}
+	defer func() { _ = bridge.Close() }()
 	cmd := exec.CommandContext(ctx, path, "acp")
 	platform.HideConsoleWindow(cmd)
 	cmd.WaitDelay = time.Second
-	cmd.Env = slices.DeleteFunc(cmd.Environ(), agyAuthEnv)
+	cmd.Env = agyEnv(cmd.Environ(), bridge.Env())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return Tier{}, ErrAGYUnavailable
@@ -57,7 +67,17 @@ func ReadAGYTier(ctx context.Context, path, method string) (Tier, error) {
 	_ = cmd.Wait()
 	stop.Stop()
 	if ctx.Err() != nil {
+		if parentCtx.Err() == nil {
+			if proxyErr := bridge.Err(); proxyErr != nil {
+				return Tier{}, proxyErr
+			}
+		}
 		return Tier{}, ctx.Err()
+	}
+	if err != nil && parentCtx.Err() == nil && !errors.Is(err, ErrAuthenticationRequired) && !errors.Is(err, ErrAGYTierUnsupported) && !errors.Is(err, ErrAGYUnavailable) {
+		if proxyErr := bridge.Err(); proxyErr != nil {
+			return Tier{}, proxyErr
+		}
 	}
 	return tier, err
 }

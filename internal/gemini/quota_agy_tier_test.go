@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/licoy/quosparr/internal/netx"
 )
 
 // fakeACP answers initialize and authenticate the way agy's ACP server does.
@@ -155,5 +157,44 @@ func TestAGYACPMethodKeepsSavedChoice(t *testing.T) {
 	}
 	if got := agyACPMethod("", "consumer"); got != "" {
 		t.Fatalf("method without a data directory = %q", got)
+	}
+}
+
+func TestReadAGYTierInjectsProxyBridgeAndRespectsBlock(t *testing.T) {
+	t.Setenv("https_proxy", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:1")
+	t.Setenv("no_proxy", "*")
+
+	path := fakeAGY(t, `
+[ "$*" = "acp" ] || exit 2
+[ -z "${https_proxy}${http_proxy}${ALL_PROXY}${no_proxy}" ] || exit 3
+case "${HTTPS_PROXY}" in
+  http://quosparr:*@127.0.0.1:*) ;;
+  *) exit 4 ;;
+esac
+[ "${HTTP_PROXY}" = "${HTTPS_PROXY}" ] || exit 5
+[ "${NO_PROXY}" = "127.0.0.1,localhost,::1" ] || exit 6
+IFS= read -r line || exit 7
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":`+acpInitWithTier+`}'
+IFS= read -r line || exit 8
+printf '%s\n' '`+acpAuthUltra+`'
+IFS= read -r line
+exit 0`)
+
+	tier, err := ReadAGYTier(context.Background(), path, acpMethodPersonal)
+	if err != nil || tier.Kind != TierUltra {
+		t.Fatalf("tier = %+v, err = %v", tier, err)
+	}
+
+	netx.Block(netx.ErrCredentialsUnavailable)
+	defer netx.Configure(netx.SystemContext())
+	marker := filepath.Join(t.TempDir(), "ran")
+	blockedPath := fakeAGY(t, `printf 'ran' > "`+marker+`"; exit 0`)
+	if _, err := ReadAGYTier(context.Background(), blockedPath, acpMethodPersonal); !errors.Is(err, netx.ErrCredentialsUnavailable) {
+		t.Fatalf("error = %v, want netx.ErrCredentialsUnavailable", err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("agy acp was executed while netx was blocked: %v", err)
 	}
 }

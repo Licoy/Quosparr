@@ -2,13 +2,27 @@ package gemini
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/licoy/quosparr/internal/netx"
+	"github.com/licoy/quosparr/internal/store"
 )
 
 const sampleAGYUsage = `{
@@ -179,4 +193,186 @@ func fakeAGY(t *testing.T, script string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestReadAGYQuotaRoutesThroughNetxProxy(t *testing.T) {
+	t.Setenv("https_proxy", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	t.Setenv("ALL_PROXY", "socks5://127.0.0.1:1")
+	t.Setenv("no_proxy", "*")
+
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, sampleAGYUsage)
+	}))
+	defer target.Close()
+
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: target.Certificate().Raw})
+	if err := os.WriteFile(caPath, caPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const proxyUser, proxyPass = "proxy-user", "proxy-secret-pass"
+	_, targetPort, _ := net.SplitHostPort(target.Listener.Addr().String())
+	targetURL := "https://example.com:" + targetPort
+	proxy, connects := newTestConnectProxy(t, proxyUser, proxyPass, "example.com:"+targetPort, target.Listener.Addr().String())
+	host, portStr, _ := net.SplitHostPort(proxy.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	t.Setenv("QUOSPARR_TEST_AGY_HELPER", "1")
+	t.Setenv("QUOSPARR_TEST_AGY_TARGET", targetURL)
+	t.Setenv("QUOSPARR_TEST_AGY_CA", caPath)
+	t.Setenv("QUOSPARR_TEST_AGY_FORBID", proxyPass)
+	path := fakeAGY(t, `exec "`+os.Args[0]+`" -test.run=^TestAGYProxyHelper$ -- "$@"`)
+
+	t.Run("routes HTTPS via authenticated manual proxy without leaking password", func(t *testing.T) {
+		cfg := store.NetworkProxyConfiguration{
+			Mode: store.ProxyModeHTTP, Host: host, Port: port,
+			UsesAuthentication: true, CredentialID: "0F1E2D3C-4B5A-6978-8899-AABBCCDDEEFF",
+		}
+		nctx, err := netx.NewContext(cfg, &netx.Credentials{Username: proxyUser, Password: proxyPass})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := netx.WithContext(context.Background(), nctx)
+		snapshot, err := ReadAGYQuota(ctx, path, time.Now())
+		if err != nil || len(snapshot.Buckets) != 4 {
+			t.Fatalf("snapshot = %+v, err = %v", snapshot, err)
+		}
+		if connects.Load() != 1 {
+			t.Fatalf("upstream proxy connects = %d, want 1", connects.Load())
+		}
+	})
+
+	t.Run("surfaces upstream proxy authentication failure", func(t *testing.T) {
+		cfg := store.NetworkProxyConfiguration{
+			Mode: store.ProxyModeHTTP, Host: host, Port: port,
+			UsesAuthentication: true, CredentialID: "0F1E2D3C-4B5A-6978-8899-AABBCCDDEEFF",
+		}
+		nctx, err := netx.NewContext(cfg, &netx.Credentials{Username: proxyUser, Password: "wrong-password"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := netx.WithContext(context.Background(), nctx)
+		if _, err := ReadAGYQuota(ctx, path, time.Now()); !errors.Is(err, netx.ErrAuthenticationFailed) {
+			t.Fatalf("error = %v, want netx.ErrAuthenticationFailed", err)
+		}
+	})
+
+	t.Run("blocked netx fails closed without invoking agy", func(t *testing.T) {
+		netx.Block(netx.ErrCredentialsUnavailable)
+		defer netx.Configure(netx.SystemContext())
+		marker := filepath.Join(t.TempDir(), "ran")
+		blockedPath := fakeAGY(t, `printf 'ran' > "`+marker+`"; exit 0`)
+		if _, err := ReadAGYQuota(context.Background(), blockedPath, time.Now()); !errors.Is(err, netx.ErrCredentialsUnavailable) {
+			t.Fatalf("error = %v, want netx.ErrCredentialsUnavailable", err)
+		}
+		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("agy was executed while netx was blocked: %v", err)
+		}
+	})
+}
+
+func TestAGYProxyHelper(t *testing.T) {
+	if os.Getenv("QUOSPARR_TEST_AGY_HELPER") != "1" {
+		return
+	}
+	var args []string
+	for i, arg := range os.Args {
+		if arg == "--" {
+			args = os.Args[i+1:]
+			break
+		}
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		_, _ = io.WriteString(os.Stdout, "1.5.24\n")
+		os.Exit(0)
+	}
+	for _, forbidden := range []string{"https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "no_proxy"} {
+		if os.Getenv(forbidden) != "" {
+			_, _ = io.WriteString(os.Stderr, "unexpected inherited proxy var "+forbidden+"\n")
+			os.Exit(2)
+		}
+	}
+	if secret := os.Getenv("QUOSPARR_TEST_AGY_FORBID"); secret != "" {
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "QUOSPARR_TEST_AGY_FORBID=") {
+				continue
+			}
+			if strings.Contains(kv, secret) {
+				_, _ = io.WriteString(os.Stderr, "real proxy credential leaked to subprocess env\n")
+				os.Exit(3)
+			}
+		}
+	}
+	caPEM, err := os.ReadFile(os.Getenv("QUOSPARR_TEST_AGY_CA"))
+	if err != nil {
+		os.Exit(4)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		os.Exit(5)
+	}
+	client := &http.Client{
+		Transport: &http.Transport{
+			Proxy:           http.ProxyFromEnvironment,
+			TLSClientConfig: &tls.Config{RootCAs: pool},
+		},
+		Timeout: 5 * time.Second,
+	}
+	resp, err := client.Get(os.Getenv("QUOSPARR_TEST_AGY_TARGET"))
+	if err != nil {
+		_, _ = io.WriteString(os.Stderr, err.Error()+"\n")
+		os.Exit(6)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		os.Exit(7)
+	}
+	_, _ = os.Stdout.Write(body)
+	os.Exit(0)
+}
+
+func newTestConnectProxy(t *testing.T, user, pass, wantHost, dialAddr string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var connects atomic.Int32
+	wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Proxy-Authorization") != wantAuth {
+			w.Header().Set("Proxy-Authenticate", `Basic realm="test"`)
+			w.WriteHeader(http.StatusProxyAuthRequired)
+			return
+		}
+		if r.Method != http.MethodConnect || r.Host != wantHost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		upstream, err := net.Dial("tcp", dialAddr)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		hj := w.(http.Hijacker)
+		client, _, err := hj.Hijack()
+		if err != nil {
+			_ = upstream.Close()
+			return
+		}
+		connects.Add(1)
+		_, _ = io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		var wg sync.WaitGroup
+		wg.Add(2)
+		cp := func(dst, src net.Conn) {
+			defer wg.Done()
+			_, _ = io.Copy(dst, src)
+		}
+		go cp(client, upstream)
+		go cp(upstream, client)
+		wg.Wait()
+		_ = client.Close()
+		_ = upstream.Close()
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &connects
 }

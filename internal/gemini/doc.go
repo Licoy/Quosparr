@@ -56,9 +56,13 @@
 //
 // When installed, agy reads quota for the locally identified official
 // account. The CLI output is attributed only if its official login still
-// matches that account. RefreshAll skips other accounts and leaves their
-// cache and metadata intact. Sync follows the official login without
-// reading quota and can resolve accounts that lack a local identity.
+// matches that account. Both quota and ACP plan invocations route their
+// network traffic through Quosparr's netx proxy bridge (stripping inherited
+// proxy environment variables so real proxy credentials never enter the child
+// process, and failing closed when netx is blocked). RefreshAll skips other
+// accounts and leaves their cache and metadata intact. Sync follows the
+// official login without reading quota and can resolve accounts that lack a
+// local identity.
 //
 // The usage output has no plan, so an agy reading takes it from the CLI's
 // ACP server ("agy acp"): initialize, and only when it announces
