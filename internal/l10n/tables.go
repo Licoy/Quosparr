@@ -3019,7 +3019,7 @@ var tables = map[Language]map[Key]string{
 		KeyGrokProductBuild:                      "Grok Build",
 		KeyGrokProductChat:                       "Grok Chat",
 		KeyGrokProductImagine:                    "Grok Imagine",
-		KeyGrokProductUsage:                      "产品用量",
+		KeyGrokProductUsage:                      "產品用量",
 		KeyGrokReauthenticationRequired:          "Grok 登入已失效，請重新登入。",
 		KeyGrokRefreshFailed:                     "Grok 額度重新整理失敗",
 		KeyGrokRefreshCancelled:                  "已取消 Grok 額度重新整理。",

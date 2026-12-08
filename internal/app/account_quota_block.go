@@ -18,12 +18,18 @@ type accountQuotaOptions struct {
 	current, showUpdated, wide bool
 	hideCredits                bool
 	resetFormat                store.ResetTimeFormat
+	displayMode                store.QuotaDisplayMode
 }
 
-// quotaOptionsFor carries the reset format and the credits switch of the
-// preferences to a card's quota.
+// quotaOptionsFor carries the quota display preferences and credits switch to
+// a card's quota.
 func quotaOptionsFor(prefs store.Preferences, current bool) accountQuotaOptions {
-	return accountQuotaOptions{current: current, hideCredits: !prefs.ShowsCreditsBalance, resetFormat: prefs.QuotaResetTimeFormat}
+	return accountQuotaOptions{
+		current:     current,
+		hideCredits: !prefs.ShowsCreditsBalance,
+		resetFormat: prefs.QuotaResetTimeFormat,
+		displayMode: prefs.QuotaDisplayMode,
+	}
 }
 
 func (o accountQuotaOptions) meterColumns() int { return pick(o.wide, 2, 1) }
@@ -99,17 +105,20 @@ func grokQuotaBlock(c *ui.Context, l l10n.Localizer, q *runway.GrokAccountQuota,
 // grokAccountMeters is the included quota, then the product shares; the
 // wide rows put the shares beside the quota.
 func grokAccountMeters(c *ui.Context, l l10n.Localizer, meters []runway.Meter, view accountQuotaOptions) {
-	n := 1
-	if len(meters) > 1 {
-		n = 2
+	quotas, shares := splitMetersByKind(meters)
+	n := len(quotas)
+	if len(shares) > 0 {
+		n++
 	}
 	accountMeters(c, view, n, func(i int) {
-		if i == 0 {
-			accountMeter(c, l, projectedAccountMeter(meters[0], view.current), view)
+		if i < len(quotas) {
+			accountMeter(c, l, projectedAccountMeter(quotas[i], view.current), view)
 			return
 		}
+		t := c.Theme()
 		ui.Column(c).Gap(6).MinWidth(0).Children(func() {
-			for _, m := range meters[1:] {
+			ui.Text(c, l.Text(l10n.KeyGrokProductUsage)).FontSize(fsCaption).FontWeight(600).TextColor(inkSecondary(t)).SingleLine().Ellipsis("…")
+			for _, m := range shares {
 				accountShareRow(c, l, m, view.current)
 			}
 		})

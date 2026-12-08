@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,7 +11,7 @@ import (
 
 // panelClaudeQuota shows the 5-hour window, the 7-day window and the
 // per-model weekly windows. Extra usage keeps the raw numbers and currency.
-func panelClaudeQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, rs resetSwitch, private bool) {
+func panelClaudeQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, qv quotaView, private bool) {
 	g := snap.Claude
 	refreshing := sectionRefreshing(snap, runway.SectionQuota)
 	spec := sectionSpec{title: l.Text(l10n.KeyProviderClaude), refreshing: refreshing, refresh: sectionRefresh(acts, runway.SectionQuota)}
@@ -34,7 +35,7 @@ func panelClaudeQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, act
 		ui.Column(c).Gap(12).Children(func() {
 			now := time.Now()
 			for i, m := range g.Meters {
-				grokMeterRow(c, l, m, i == 0, now, rs)
+				quotaRow(c.Key("claude-quota-"+strconv.Itoa(i)), l, m, now, false, qv)
 			}
 			if g.ExtraUsage != "" {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

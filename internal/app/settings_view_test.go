@@ -236,3 +236,22 @@ func TestSettingsProxyTestMessageClears(t *testing.T) {
 		t.Fatal("switching the settings page kept the test result")
 	}
 }
+
+func TestSettingsViewSavesQuotaDisplayMode(t *testing.T) {
+	e := newEnv(t, nil)
+	_, tt := openSettingsView(t, e, tabModules)
+	l := e.s.L()
+	if !tt.HasText(tx(l, xQuotaDisplayMode)) {
+		t.Fatalf("missing quota display mode setting; texts %q", tt.Texts())
+	}
+	if err := tt.Click(quotaDisplayModeName(l, store.QuotaDisplayRemaining)); err != nil {
+		t.Fatalf("open quota display dropdown: %v; texts %q", err, tt.Texts())
+	}
+	if err := tt.Click(quotaDisplayModeName(l, store.QuotaDisplayUsed)); err != nil {
+		t.Fatalf("choose used percentage: %v; texts %q", err, tt.Texts())
+	}
+	e.settle()
+	if got := e.stored().QuotaDisplayMode; got != store.QuotaDisplayUsed {
+		t.Fatalf("stored quotaDisplayMode = %q, want %q", got, store.QuotaDisplayUsed)
+	}
+}

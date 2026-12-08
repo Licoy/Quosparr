@@ -96,6 +96,10 @@ const (
 	xPanelProvidersAll            textKey = "mainPanelProvidersAll"
 	xResetTimeFormat              textKey = "quotaResetTimeFormat"
 	xResetTimeFormatHint          textKey = "quotaResetTimeFormatDescription"
+	xQuotaDisplayMode             textKey = "quotaDisplayMode"
+	xQuotaDisplayModeHint         textKey = "quotaDisplayModeDescription"
+	xQuotaDisplayRemaining        textKey = "quotaDisplayRemaining"
+	xQuotaDisplayUsed             textKey = "quotaDisplayUsed"
 	xShowCreditsBalance           textKey = "showCreditsBalance"
 	xShowCreditsBalanceHint       textKey = "showCreditsBalanceDescription"
 	xResetTimeRelative            textKey = "quotaResetTimeRelative"
@@ -397,6 +401,24 @@ var extraTexts = map[textKey][7]string{
 	},
 	xResetTimeRelative: {"Relative time", "相对时间", "相對時間", "상대 시간", "相対時間", "Относительное время", "Temps relatif"},
 	xResetTimeExact:    {"Exact time", "精准时间", "精準時間", "정확한 시간", "正確な時刻", "Точное время", "Heure exacte"},
+	xQuotaDisplayMode: {
+		"Quota display", "配额显示方式", "配額顯示方式", "할당량 표시 방식", "クォータの表示", "Отображение квоты", "Affichage du quota",
+	},
+	xQuotaDisplayModeHint: {
+		"Applies to independent quota windows in the main panel and account lists",
+		"应用于主面板和账号列表中的独立配额窗口",
+		"套用於主面板和帳號列表中的獨立配額視窗",
+		"메인 패널과 계정 목록의 독립 할당량 창에 적용됩니다",
+		"メインパネルとアカウント一覧の独立したクォータ枠に適用されます",
+		"Применяется к независимым окнам квот в главной панели и списке аккаунтов",
+		"S’applique aux fenêtres de quota indépendantes du panneau principal et des comptes",
+	},
+	xQuotaDisplayRemaining: {
+		"Remaining percentage", "剩余百分比", "剩餘百分比", "남은 비율", "残量（%）", "Остаток (%)", "Pourcentage restant",
+	},
+	xQuotaDisplayUsed: {
+		"Used percentage", "已用百分比", "已用百分比", "사용 비율", "使用量（%）", "Использовано (%)", "Pourcentage utilisé",
+	},
 	xAccountResetsIn:   {"Resets in %@", "%@后重置", "%@後重置", "%@ 후 리셋", "%@後にリセット", "Сброс через %@", "Réinit. dans %@"},
 	xAccountResetsAt:   {"Resets %@", "%@ 重置", "%@ 重置", "%@ 리셋", "%@ にリセット", "Сброс %@", "Réinit. %@"},
 	xProxyTestURL: {

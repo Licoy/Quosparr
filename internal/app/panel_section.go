@@ -82,15 +82,16 @@ func panelModule(c *ui.Context, l l10n.Localizer, m store.Module, prefs store.Pr
 	claude := prefs.SelectedProvider == store.ProviderClaude
 	switch m {
 	case store.ModuleQuota:
+		qv := quotaView{reset: state.resetSwitch(prefs.QuotaResetTimeFormat), mode: prefs.QuotaDisplayMode}
 		switch {
 		case prefs.SelectedProvider == store.ProviderGemini:
-			panelGeminiQuota(c, l, snap, acts, first, state, state.resetSwitch(prefs.QuotaResetTimeFormat))
+			panelGeminiQuota(c, l, snap, acts, first, state, qv)
 		case claude:
-			panelClaudeQuota(c, l, snap, acts, first, state, state.resetSwitch(prefs.QuotaResetTimeFormat), prefs.AccountPrivacyModeEnabled)
+			panelClaudeQuota(c, l, snap, acts, first, state, qv, prefs.AccountPrivacyModeEnabled)
 		case grok:
-			panelGrokQuota(c, l, snap, acts, first, state, state.resetSwitch(prefs.QuotaResetTimeFormat))
+			panelGrokQuota(c, l, snap, acts, first, state, qv)
 		default:
-			panelCodexQuota(c, l, snap, acts, first, state, state.resetSwitch(prefs.QuotaResetTimeFormat), prefs.AccountPrivacyModeEnabled, prefs.ShowsCreditsBalance)
+			panelCodexQuota(c, l, snap, acts, first, state, qv, prefs.AccountPrivacyModeEnabled, prefs.ShowsCreditsBalance)
 		}
 	case store.ModuleTokenUsage:
 		panelToken(c, l, prefs.TokenUsageChartStyle, snap, acts, first, state)

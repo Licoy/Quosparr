@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,7 +16,7 @@ const geminiInstallGuideURL = "https://antigravity.google/download"
 
 // panelGeminiQuota shows the Gemini 5-hour window first, then the other
 // windows; the info button lists the models, credits and resets.
-func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, rs resetSwitch) {
+func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, qv quotaView) {
 	g := snap.Gemini
 	refreshing := g.QuotaRefreshing
 	spec := sectionSpec{title: l.Text(l10n.KeyProviderGemini), refreshing: refreshing, refresh: sectionRefresh(acts, runway.SectionQuota)}
@@ -41,7 +42,7 @@ func panelGeminiQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, act
 		ui.Column(c).Gap(12).Children(func() {
 			now := time.Now()
 			for i, m := range g.Meters {
-				grokMeterRow(c, l, m, i == 0, now, rs)
+				quotaRow(c.Key("gemini-quota-"+strconv.Itoa(i)), l, m, now, false, qv)
 			}
 		})
 		if !needsValidation && g.LastError != "" {

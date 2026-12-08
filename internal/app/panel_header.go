@@ -27,7 +27,7 @@ func panelHeader(c *ui.Context, a *App, l l10n.Localizer, prefs store.Preference
 			panelHeaderButtons(c, a, l, prefs, acts, panelBusy(snap, grokView))
 		})
 		if providers := prefs.PanelSelection(); len(providers) > 1 {
-			providerStrip(c, a, l, snap, providers, prefs.SelectedProvider, acts.SelectProvider)
+			providerStrip(c, a, l, snap, providers, prefs.SelectedProvider, prefs.QuotaDisplayMode, acts.SelectProvider)
 		}
 		if grokView {
 			grokIdentityRow(c, a, l, prefs, snap)
@@ -66,7 +66,7 @@ func panelBusy(snap runway.Snapshot, grokView bool) bool {
 // logo and name over the remaining share of the account's shortest quota
 // window. The selected tab sits on a gray fill in full color; the others are
 // monochrome and gray. With no SelectProvider action the tabs stay disabled.
-func providerStrip(c *ui.Context, a *App, l l10n.Localizer, snap runway.Snapshot, providers []store.Provider, cur store.Provider, selectFn func(store.Provider)) {
+func providerStrip(c *ui.Context, a *App, l l10n.Localizer, snap runway.Snapshot, providers []store.Provider, cur store.Provider, mode store.QuotaDisplayMode, selectFn func(store.Provider)) {
 	t := c.Theme()
 	ui.Row(c).Gap(6).Padding(10, 0, 0, 0).Children(func() {
 		for _, p := range providers {
@@ -94,7 +94,7 @@ func providerStrip(c *ui.Context, a *App, l l10n.Localizer, snap runway.Snapshot
 						ui.Text(c, name).FontSize(fsCallout).TextColor(inkTertiary(t)).SingleLine()
 					})
 					meter, ok := runway.ShortestWindowMeter(providerMeters(snap, p))
-					stripBar(c, meter, ok, selected)
+					stripBar(c, meter, ok, selected, mode)
 				})
 			})
 			if tab.Clicked() && selectFn != nil && !selected {
@@ -118,21 +118,25 @@ func providerMeters(snap runway.Snapshot, p store.Provider) []runway.Meter {
 	}
 }
 
-// stripBar is the bare quota bar of a provider tab: the remaining share in
-// the health color, gray when not selected, or the empty track while there
-// is no reading.
-func stripBar(c *ui.Context, m runway.Meter, ok, selected bool) {
+// stripBar is the bare quota bar of a provider tab: the remaining or used
+// share in the health color (API balances stay remaining), gray when not
+// selected, or the empty track while there is no reading.
+func stripBar(c *ui.Context, m runway.Meter, ok, selected bool, mode store.QuotaDisplayMode) {
 	t := c.Theme()
 	fill := mono(t, 0.22, 0.28)
 	if selected {
 		fill = healthFill(t, m.Health)
 	}
+	if m.Balance {
+		mode = store.QuotaDisplayRemaining
+	}
+	pct := min(100, max(0, meterDisplayPercent(m.RemainingPercent, m.UsedPercent, mode)))
 	ui.Box(c).Height(4).AlignSelf(ui.Stretch).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, surfaceSunken(t), r.H/2)
-		if !ok {
+		if !ok || pct <= 0 {
 			return
 		}
-		w := max(4, r.W*float32(m.RemainingPercent)/100)
+		w := max(r.H, r.W*float32(pct)/100)
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: min(w, r.W), H: r.H}, fill, r.H/2)
 	})
 }

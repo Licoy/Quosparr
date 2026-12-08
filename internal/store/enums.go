@@ -245,6 +245,25 @@ func (v ResetTimeFormat) Toggled() ResetTimeFormat {
 	return ResetTimeExact
 }
 
+// QuotaDisplayMode is whether independent quota bars show remaining or used
+// percentage. Only the Go app knows it, so remaining is the empty value and is
+// not written.
+type QuotaDisplayMode string
+
+// QuotaDisplayMode values.
+const (
+	QuotaDisplayRemaining QuotaDisplayMode = ""
+	QuotaDisplayUsed      QuotaDisplayMode = "used"
+)
+
+// QuotaDisplayModes returns every valid QuotaDisplayMode.
+func QuotaDisplayModes() []QuotaDisplayMode {
+	return []QuotaDisplayMode{QuotaDisplayRemaining, QuotaDisplayUsed}
+}
+
+// Valid reports whether v is a known value.
+func (v QuotaDisplayMode) Valid() bool { return slices.Contains(QuotaDisplayModes(), v) }
+
 // Module is a section of the main panel.
 type Module string
 

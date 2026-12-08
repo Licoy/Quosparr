@@ -7,6 +7,7 @@ import (
 	"github.com/licoy/quosparr/internal/codex"
 	"github.com/licoy/quosparr/internal/l10n"
 	"github.com/licoy/quosparr/internal/runway"
+	"github.com/licoy/quosparr/internal/store"
 )
 
 // ghostButton is ToolbarGhostButton: icon and label, transparent at rest
@@ -132,11 +133,11 @@ func accountCard(c *ui.Context, current bool, body func()) {
 
 // meterSpec is one meter of an account card.
 type meterSpec struct {
-	title             string
-	remaining, used   int
-	trailing          string // an amount shown where a reset would be
-	resetsAt          time.Time
-	hasReset, current bool
+	title                      string
+	remaining, used            int
+	trailing                   string // an amount shown where a reset would be
+	resetsAt                   time.Time
+	hasReset, current, balance bool
 }
 
 // meterValueWidth keeps the bars of a card the same length beside their
@@ -144,10 +145,17 @@ type meterSpec struct {
 const meterValueWidth float32 = 58
 
 // accountMeter is two lines: the title with the reset (or an amount), then
-// the bar with what is left.
+// the bar with what is left or used according to view.displayMode (API
+// balances always stay remaining).
 func accountMeter(c *ui.Context, l l10n.Localizer, m meterSpec, view accountQuotaOptions) {
 	t := c.Theme()
 	health := runway.HealthForUsedPercent(m.used)
+	mode := view.displayMode
+	if m.balance {
+		mode = store.QuotaDisplayRemaining
+	}
+	pct := meterDisplayPercent(m.remaining, m.used, mode)
+	value, tip := meterPercentText(l, m.remaining, m.used, mode)
 	ui.Column(c).Gap(5).MinWidth(0).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, m.title).FontSize(11).FontWeight(600).SingleLine().Ellipsis("…").Tooltip(m.title).Grow(1).Basis(0).MinWidth(0)
@@ -161,23 +169,23 @@ func accountMeter(c *ui.Context, l l10n.Localizer, m meterSpec, view accountQuot
 				ui.Text(c, m.trailing).FontSize(fsCaption).FontWeight(600).FontFeatures("tnum").TextColor(inkSecondary(t)).SingleLine().Shrink(0)
 			}
 		})
-		meterBarRow(c, accountBarColor(t, health), m.remaining, m.current, l10n.Format("%d%% %s", m.remaining, l.Text(l10n.KeyLeft)), healthInk(t, health))
+		meterBarRow(c, accountBarColor(t, health), pct, m.current, value, tip, healthInk(t, health))
 	})
 }
 
 // accountShareRow is a product share of a Grok card on one line: the
-// product, a bar of the used share and the share.
+// product, a non-alert breakdown bar of the used share and the share.
 func accountShareRow(c *ui.Context, l l10n.Localizer, m runway.Meter, current bool) {
 	t := c.Theme()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, m.Title).FontSize(fsCaption).FontWeight(500).TextColor(inkSecondary(t)).SingleLine().Ellipsis("…").Tooltip(m.Title).Width(80).Shrink(0)
-		meterBarRow(c, healthFill(t, m.Health), m.UsedPercent, current, l10n.Format("%d%% %s", m.UsedPercent, l.Text(l10n.KeyUsed)), healthInk(t, m.Health))
+		meterBarRow(c, usageShareFill(t), m.UsedPercent, current, l10n.Format("%d%% %s", m.UsedPercent, l.Text(l10n.KeyUsed)), "", inkSecondary(t))
 	})
 }
 
 // meterBarRow is a capsule bar filled to percent, then its value at a fixed
 // width.
-func meterBarRow(c *ui.Context, fill ui.Color, percent int, current bool, value string, ink ui.Color) {
+func meterBarRow(c *ui.Context, fill ui.Color, percent int, current bool, value, tip string, ink ui.Color) {
 	t := c.Theme()
 	track := surfaceSunken(t)
 	if current {
@@ -192,7 +200,10 @@ func meterBarRow(c *ui.Context, fill ui.Color, percent int, current bool, value 
 			w := max(r.H, r.W*float32(min(percent, 100))/100)
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: min(w, r.W), H: r.H}, fill, r.H/2)
 		})
-		ui.Text(c, value).FontSize(fsCaption).FontWeight(600).FontFeatures("tnum").TextColor(ink).SingleLine().MinWidth(meterValueWidth).TextAlign(ui.End)
+		label := ui.Text(c, value).FontSize(fsCaption).FontWeight(600).FontFeatures("tnum").TextColor(ink).SingleLine().MinWidth(meterValueWidth).TextAlign(ui.End)
+		if tip != "" {
+			label.Tooltip(tip)
+		}
 	})
 }
 

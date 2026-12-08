@@ -967,7 +967,10 @@ func grokMeters(lc l10n.Localizer, snap grok.BillingSnapshot, now time.Time) []r
 	for _, product := range snap.ProductUsage {
 		w := window
 		w.UsedPercent = clampPercent(int(math.Round(product.UsagePercent)))
-		meters = append(meters, runway.NewMeter(productTitle(lc, product.Product), w, now, nil, runway.SourceModelSpecific))
+		m := runway.NewMeter(productTitle(lc, product.Product), w, now, nil, runway.SourceModelSpecific)
+		m.Kind = runway.MeterUsageShare
+		m.Projection = nil
+		meters = append(meters, m)
 	}
 	return meters
 }

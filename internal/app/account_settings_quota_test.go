@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/licoy/quosparr/internal/apiquota"
 	"github.com/licoy/quosparr/internal/claude"
 	"github.com/licoy/quosparr/internal/codex"
 	"github.com/licoy/quosparr/internal/grok"
@@ -330,5 +331,45 @@ func TestAccountQuotaFollowsResetFormatAndCreditsSwitch(t *testing.T) {
 	tt.Frame()
 	if tt.HasText(l.Text(l10n.KeyCreditsBalance)) {
 		t.Fatalf("zero balance shown: %q", tt.Texts())
+	}
+}
+
+func TestAccountQuotaFollowsDisplayModeExceptAPIBalance(t *testing.T) {
+	l := l10n.New(l10n.English)
+	var acc codex.ManagedAccount
+	var cq runway.ClaudeAccountQuota
+	var gq runway.GrokAccountQuota
+	var gem runway.GeminiAccountQuota
+	prefs := store.DefaultPreferences()
+	prefs.QuotaDisplayMode = store.QuotaDisplayUsed
+	rem, usedVal, total := 7.0, 3.0, 10.0
+	relay := &apiquota.Quota{Status: apiquota.StatusAvailable, Remaining: &rem, Used: &usedVal, Total: &total, Unit: "USD"}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		if acc.ID == "" {
+			acc, cq, gq = quotaAccountFixture(t, l, c.Now())
+			gem = runway.GeminiAccountQuota{
+				Meters: []runway.Meter{
+					runway.NewMeter("Gemini · 5-hour", runway.MeterWindow{UsedPercent: 42, WindowMinutes: runway.FiveHourMinutes}, c.Now(), runway.DefaultMarkers(), runway.SourceStandard),
+				},
+			}
+		}
+		opts := panelQuotaOptions(prefs, false)
+		ui.Column(c).Fill().Gap(8).Children(func() {
+			codexQuotaBlock(c, l, acc, opts)
+			claudeQuotaBlock(c, l, &cq, opts)
+			geminiQuotaBlock(c, l, &gem, opts)
+			grokQuotaBlock(c, l, &gq, opts)
+			apiBalanceBlock(c, l, relay, opts)
+		})
+	}, 360, 1600)
+
+	for _, want := range []string{"49% used", "61% used", "88% used", "42% used", l.Text(l10n.KeyGrokProductUsage), "20% used", "70% left"} {
+		if !hasExact(tt, want) {
+			t.Fatalf("missing %q in %q", want, tt.Texts())
+		}
+	}
+	if hasExact(tt, "51% left") || hasExact(tt, "39% left") || hasExact(tt, "12% left") || hasExact(tt, "58% left") || hasExact(tt, "30% used") {
+		t.Fatalf("unexpected inverted quota or balance percentage: %q", tt.Texts())
 	}
 }

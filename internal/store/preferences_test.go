@@ -99,7 +99,7 @@ func TestThirtyFourFieldsAllDifferFromDefaults(t *testing.T) {
 	typ := d.Type()
 	count := 0
 	for i := 0; i < typ.NumField(); i++ {
-		if typ.Field(i).Tag.Get("json") == "" || typ.Field(i).Name == "ModelPricing" || typ.Field(i).Name == "ThemeColor" || typ.Field(i).Name == "FontFamily" || typ.Field(i).Name == "QuotaResetTimeFormat" || typ.Field(i).Name == "ProxyTestURL" || typ.Field(i).Name == "ShowsSpeedAnalysis" || typ.Field(i).Name == "ShowsCacheAnalysis" || typ.Field(i).Name == "ShowsCreditsBalance" || typ.Field(i).Name == "ShowsSkills" || typ.Field(i).Name == "StatusBarProviders" || typ.Field(i).Name == "FloatingWindow" || typ.Field(i).Name == "StatusBar" || typ.Field(i).Name == "PanelProviders" || typ.Field(i).Name == "DisableMainPanelAnimation" || typ.Field(i).Name == "ShareCodexDesktopProjects" || typ.Field(i).Name == "GeminiQuotaEnabled" || typ.Field(i).Name == "GeminiQuotaCredentialFallback" || typ.Field(i).Name == "QuotaAlertThresholds" {
+		if typ.Field(i).Tag.Get("json") == "" || typ.Field(i).Name == "ModelPricing" || typ.Field(i).Name == "ThemeColor" || typ.Field(i).Name == "FontFamily" || typ.Field(i).Name == "QuotaResetTimeFormat" || typ.Field(i).Name == "QuotaDisplayMode" || typ.Field(i).Name == "ProxyTestURL" || typ.Field(i).Name == "ShowsSpeedAnalysis" || typ.Field(i).Name == "ShowsCacheAnalysis" || typ.Field(i).Name == "ShowsCreditsBalance" || typ.Field(i).Name == "ShowsSkills" || typ.Field(i).Name == "StatusBarProviders" || typ.Field(i).Name == "FloatingWindow" || typ.Field(i).Name == "StatusBar" || typ.Field(i).Name == "PanelProviders" || typ.Field(i).Name == "DisableMainPanelAnimation" || typ.Field(i).Name == "ShareCodexDesktopProjects" || typ.Field(i).Name == "GeminiQuotaEnabled" || typ.Field(i).Name == "GeminiQuotaCredentialFallback" || typ.Field(i).Name == "QuotaAlertThresholds" {
 			continue // the unexported extra map, and the keys only Go writes
 		}
 		count++
@@ -916,6 +916,42 @@ func TestQuotaResetTimeFormatIsGoOnlyAndLenient(t *testing.T) {
 	}
 	if ResetTimeExact.Toggled() != ResetTimeRelative || ResetTimeRelative.Toggled() != ResetTimeExact {
 		t.Error("Toggled does not flip the format")
+	}
+}
+
+func TestQuotaDisplayModeIsGoOnlyAndLenient(t *testing.T) {
+	enc, err := EncodePreferences(DefaultPreferences())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(enc), "quotaDisplayMode") {
+		t.Errorf("the default remaining mode is written: %s", enc)
+	}
+	for raw, want := range map[string]QuotaDisplayMode{
+		`"used"`:      QuotaDisplayUsed,
+		`"remaining"`: QuotaDisplayRemaining,
+		`"Used"`:      QuotaDisplayRemaining,
+		`1`:           QuotaDisplayRemaining,
+		`null`:        QuotaDisplayRemaining,
+	} {
+		if got := mustDecode(t, `{"quotaDisplayMode":`+raw+`}`); got.QuotaDisplayMode != want {
+			t.Errorf("quotaDisplayMode %s decoded to %q, want %q", raw, got.QuotaDisplayMode, want)
+		}
+	}
+	p := DefaultPreferences()
+	p.QuotaDisplayMode = QuotaDisplayUsed
+	if enc, err = EncodePreferences(p); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(enc), `"quotaDisplayMode":"used"`) {
+		t.Errorf("used mode was not encoded: %s", enc)
+	}
+	if got := mustDecode(t, string(enc)); got.QuotaDisplayMode != QuotaDisplayUsed {
+		t.Errorf("round trip = %q", got.QuotaDisplayMode)
+	}
+	p.QuotaDisplayMode = "bogus"
+	if p.Normalize(); p.QuotaDisplayMode != QuotaDisplayRemaining {
+		t.Errorf("normalized bogus mode = %q", p.QuotaDisplayMode)
 	}
 }
 

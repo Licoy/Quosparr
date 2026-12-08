@@ -14,7 +14,7 @@ const grokInstallGuideURL = "https://docs.x.ai/build/overview"
 
 // panelGrokQuota is GrokDashboardView: the included quota rows, the billing
 // details behind the info button, or the empty state of the CLI.
-func panelGrokQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, rs resetSwitch) {
+func panelGrokQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, qv quotaView) {
 	g := snap.Grok
 	refreshing := sectionRefreshing(snap, runway.SectionQuota)
 	spec := sectionSpec{title: l.Text(l10n.KeyGrokIncludedQuota), refreshing: refreshing, refresh: sectionRefresh(acts, runway.SectionQuota)}
@@ -31,40 +31,50 @@ func panelGrokQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts 
 			}
 			return
 		}
-		ui.Column(c).Gap(12).Children(func() {
+		quotas, shares := splitMetersByKind(g.Meters)
+		ui.Column(c).Gap(10).Children(func() {
 			now := time.Now()
-			for i, m := range g.Meters {
-				grokMeterRow(c, l, m, i == 0, now, rs)
+			for i, m := range quotas {
+				quotaRow(c.Key("grok-quota-"+strconv.Itoa(i)), l, m, now, false, qv)
+			}
+			if len(shares) > 0 {
+				grokProductUsageCard(c, l, shares)
 			}
 		})
 	})
 }
 
-// grokMeterRow is GrokQuotaMeterRow: the overall row is a quota row, the
-// per-product rows are slim used-share bars.
-func grokMeterRow(c *ui.Context, l l10n.Localizer, m runway.Meter, primary bool, now time.Time, rs resetSwitch) {
-	if primary {
-		t := c.Theme()
-		ui.Column(c).Gap(6).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.Title).FontSize(fsCallout).FontWeight(600).Grow(1).Basis(0)
-				ui.Text(c, l10n.Format("%d%% %s", m.RemainingPercent, l.Text(l10n.KeyLeft))).FontSize(fsCallout).FontWeight(600).FontFeatures("tnum").TextColor(healthInk(t, m.Health)).SingleLine()
-			})
-			quotaBar(c, m)
-			if m.HasReset() {
-				ui.Row(c).Children(func() {
-					ui.Spacer(c).Grow(1)
-					resetLine(c, l, "reset-grok", m.ResetsAt, now, rs)
-				})
-			}
-		})
-		return
+// splitMetersByKind separates independent quota meters from shared-pool usage
+// breakdown rows while preserving each group's order.
+func splitMetersByKind(meters []runway.Meter) (quotas, shares []runway.Meter) {
+	for _, m := range meters {
+		if m.Kind == runway.MeterUsageShare {
+			shares = append(shares, m)
+		} else {
+			quotas = append(quotas, m)
+		}
 	}
+	return quotas, shares
+}
+
+// grokProductUsageCard groups shared-pool per-product usage shares inside a
+// sunken card with its own heading and non-alert breakdown bars.
+func grokProductUsageCard(c *ui.Context, l l10n.Localizer, shares []runway.Meter) {
 	t := c.Theme()
-	ui.Column(c).Gap(6).Padding(0, 0, 0, 8).Children(func() {
+	cardColumn(c, surfaceSunkenKind, radiusCard).Gap(8).Padding(9, 10).Children(func() {
+		ui.Text(c, l.Text(l10n.KeyGrokProductUsage)).FontSize(fsCaption).FontWeight(600).TextColor(inkSecondary(t)).SingleLine()
+		for _, m := range shares {
+			grokUsageShareRow(c, l, m)
+		}
+	})
+}
+
+func grokUsageShareRow(c *ui.Context, l l10n.Localizer, m runway.Meter) {
+	t := c.Theme()
+	ui.Column(c).Gap(5).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, m.Title).FontSize(fsCaption).FontWeight(600).TextColor(inkSecondary(t)).Grow(1).Basis(0)
-			ui.Text(c, l10n.Format("%d%% %s", m.UsedPercent, l.Text(l10n.KeyUsed))).FontSize(fsCaption).FontWeight(600).FontFeatures("tnum").TextColor(healthInk(t, m.Health)).SingleLine()
+			ui.Text(c, m.Title).FontSize(fsCaption).FontWeight(500).TextColor(inkSecondary(t)).Grow(1).Basis(0).SingleLine().Ellipsis("…")
+			ui.Text(c, l10n.Format("%d%% %s", m.UsedPercent, l.Text(l10n.KeyUsed))).FontSize(fsCaption).FontWeight(600).FontFeatures("tnum").TextColor(inkSecondary(t)).SingleLine()
 		})
 		usedBar(c, m)
 	})

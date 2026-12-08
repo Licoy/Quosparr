@@ -28,6 +28,17 @@ const (
 	SourceModelSpecific
 )
 
+// MeterKind separates an independent quota pool from a breakdown share of a
+// shared pool (such as per-product usage under Grok's included quota). A
+// MeterUsageShare always reports used share and is never inverted to remaining.
+type MeterKind int
+
+// MeterKind values.
+const (
+	MeterQuota MeterKind = iota
+	MeterUsageShare
+)
+
 // Window lengths the app gives a name to, in minutes.
 const (
 	FiveHourMinutes = 300
@@ -48,6 +59,7 @@ type Meter struct {
 	Title            string
 	WindowMinutes    int
 	Source           MeterSource
+	Kind             MeterKind
 	RemainingPercent int
 	UsedPercent      int
 	// ResetsAt is zero when the window has no known reset.

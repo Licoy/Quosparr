@@ -37,6 +37,42 @@ func healthInk(t *ui.Theme, h runway.Health) ui.Color {
 	return base.Mix(ui.RGBA(0, 0, 0, 1), 0.35)
 }
 
+// usageShareFill is the non-alert bar color for shared-pool breakdown rows
+// (such as Grok per-product usage), keeping them distinct from the
+// green/yellow/red health colors of quota bars.
+func usageShareFill(t *ui.Theme) ui.Color {
+	return sys(t, sysBlue).Alpha(pick[float32](t.Dark, 0.82, 0.78))
+}
+
+// quotaView carries the main panel quota display preferences.
+type quotaView struct {
+	reset resetSwitch
+	mode  store.QuotaDisplayMode
+}
+
+func quotaDisplayModeName(l l10n.Localizer, m store.QuotaDisplayMode) string {
+	if m == store.QuotaDisplayUsed {
+		return tx(l, xQuotaDisplayUsed)
+	}
+	return tx(l, xQuotaDisplayRemaining)
+}
+
+func meterDisplayPercent(remaining, used int, mode store.QuotaDisplayMode) int {
+	if mode == store.QuotaDisplayUsed {
+		return used
+	}
+	return remaining
+}
+
+func meterPercentText(l l10n.Localizer, remaining, used int, mode store.QuotaDisplayMode) (text, tip string) {
+	left := l10n.Format("%d%% %s", remaining, l.Text(l10n.KeyLeft))
+	consumed := l10n.Format("%d%% %s", used, l.Text(l10n.KeyUsed))
+	if mode == store.QuotaDisplayUsed {
+		return consumed, left
+	}
+	return left, consumed
+}
+
 // meterTitle names a standard Codex window in the user's language; the
 // service's own title is kept for model-specific windows and other providers.
 func meterTitle(l l10n.Localizer, m runway.Meter, codex bool) string {
@@ -51,7 +87,7 @@ func meterTitle(l l10n.Localizer, m runway.Meter, codex bool) string {
 
 // panelCodexQuota is the quota section: one row per meter and, with
 // showCredits, a nonzero ChatGPT credits balance as the last row.
-func panelCodexQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, rs resetSwitch, private, showCredits bool) {
+func panelCodexQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts PanelActions, first *bool, st *panelState, qv quotaView, private, showCredits bool) {
 	refreshing := sectionRefreshing(snap, runway.SectionQuota)
 	sectionBlock(c, first, func() {
 		drawSectionHead(c, l, st, sectionSpec{title: l.Text(l10n.KeyQuota), refreshing: refreshing, refresh: sectionRefresh(acts, runway.SectionQuota)})
@@ -61,7 +97,7 @@ func panelCodexQuota(c *ui.Context, l l10n.Localizer, snap runway.Snapshot, acts
 		case v.APIKeyMode:
 			dimText(c, l.Text(l10n.KeyAccountsAPIKeyHint)).MaxLines(2)
 		default:
-			meterRows(c, l, v.Meters, refreshing, true, rs)
+			meterRows(c, l, v.Meters, refreshing, true, qv)
 			if balance, ok := codexCreditsBalance(snap); ok && showCredits {
 				creditsBalanceRow(c, l, balance)
 			}
@@ -80,7 +116,7 @@ func creditsBalanceRow(c *ui.Context, l l10n.Localizer, balance float64) {
 	})
 }
 
-func meterRows(c *ui.Context, l l10n.Localizer, meters []runway.Meter, refreshing, codex bool, rs resetSwitch) {
+func meterRows(c *ui.Context, l l10n.Localizer, meters []runway.Meter, refreshing, codex bool, qv quotaView) {
 	if len(meters) == 0 {
 		sectionEmpty(c, l, refreshing)
 		return
@@ -88,31 +124,35 @@ func meterRows(c *ui.Context, l l10n.Localizer, meters []runway.Meter, refreshin
 	now := time.Now()
 	ui.Column(c).Gap(12).Children(func() {
 		for i, m := range meters {
-			quotaRow(c.Key("quota-"+strconv.Itoa(i)), l, m, now, codex, rs)
+			quotaRow(c.Key("quota-"+strconv.Itoa(i)), l, m, now, codex, qv)
 		}
 	})
 }
 
-// quotaRow is QuotaMetersView.quotaRow: title and "N% left", the bar, the
-// burn projection and the reset countdown.
-func quotaRow(c *ui.Context, l l10n.Localizer, m runway.Meter, now time.Time, codex bool, rs resetSwitch) {
+// quotaRow is QuotaMetersView.quotaRow: title and remaining/used percentage,
+// the bar, the burn projection and the reset countdown.
+func quotaRow(c *ui.Context, l l10n.Localizer, m runway.Meter, now time.Time, codex bool, qv quotaView) {
 	t := c.Theme()
+	pctText, pctTip := meterPercentText(l, m.RemainingPercent, m.UsedPercent, qv.mode)
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, meterTitle(l, m, codex)).FontSize(fsCallout).FontWeight(600).Grow(1).Basis(0)
-			ui.Text(c, l10n.Format("%d%% %s", m.RemainingPercent, l.Text(l10n.KeyLeft))).FontSize(fsCallout).FontWeight(600).FontFeatures("tnum").TextColor(healthInk(t, m.Health)).SingleLine()
+			ui.Text(c, pctText).FontSize(fsCallout).FontWeight(600).FontFeatures("tnum").TextColor(healthInk(t, m.Health)).SingleLine().Tooltip(pctTip)
 		})
-		quotaBar(c, m)
-		ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-			if text := projectionText(l, m, now); text != "" {
-				dimText(c, text).Grow(1).Basis(0)
-			} else {
-				ui.Spacer(c).Grow(1)
-			}
-			if m.HasReset() {
-				resetLine(c, l, "reset", m.ResetsAt, now, rs)
-			}
-		})
+		quotaBarMode(c, m, qv.mode)
+		proj := projectionText(l, m, now)
+		if proj != "" || m.HasReset() {
+			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
+				if proj != "" {
+					dimText(c, proj).Grow(1).Basis(0)
+				} else {
+					ui.Spacer(c).Grow(1)
+				}
+				if m.HasReset() {
+					resetLine(c, l, "reset", m.ResetsAt, now, qv.reset)
+				}
+			})
+		}
 	})
 }
 
@@ -192,16 +232,25 @@ func quotaDuration(l l10n.Localizer, d time.Duration) string {
 	return runway.DurationLocalized(d.Seconds(), l.Language(), true)
 }
 
-// quotaBar is RunwayProgressBar: a sunken capsule track, the remaining
-// share in the health color and a faint tick at every threshold.
+// quotaBar is RunwayProgressBar in the default remaining mode.
 func quotaBar(c *ui.Context, m runway.Meter) {
+	quotaBarMode(c, m, store.QuotaDisplayRemaining)
+}
+
+// quotaBarMode draws a sunken capsule track, the remaining or used share in
+// the health color, and a faint tick at every threshold. Zero percent leaves
+// the track empty.
+func quotaBarMode(c *ui.Context, m runway.Meter, mode store.QuotaDisplayMode) {
 	t := c.Theme()
 	fill := healthFill(t, m.Health)
 	ticks := mono(t, 0.028, 0.028)
+	pct := min(100, max(0, meterDisplayPercent(m.RemainingPercent, m.UsedPercent, mode)))
 	ui.Box(c).Height(quotaBarHeight).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, surfaceSunken(t), r.H/2)
-		w := max(4, r.W*float32(m.RemainingPercent)/100)
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: min(w, r.W), H: r.H}, fill, r.H/2)
+		if pct > 0 {
+			w := max(r.H, r.W*float32(pct)/100)
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: min(w, r.W), H: r.H}, fill, r.H/2)
+		}
 		for _, marker := range m.MarkerPercents {
 			x := min(max(1, r.W*float32(marker)/100), r.W-1)
 			h := max(3, r.H-2)
@@ -210,13 +259,19 @@ func quotaBar(c *ui.Context, m runway.Meter) {
 	})
 }
 
-// usedBar is the slim bar of the secondary Grok rows: the used share.
+// usedBar is the slim bar of shared-pool product usage rows: the used share in
+// a neutral breakdown color rather than a quota health color.
 func usedBar(c *ui.Context, m runway.Meter) {
 	t := c.Theme()
-	fill := healthFill(t, m.Health)
+	fill := usageShareFill(t)
+	track := mono(t, 0.065, 0.095)
+	pct := min(100, max(0, m.UsedPercent))
 	ui.Box(c).Height(max(3, quotaBarHeight-1)).Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(r, surfaceSunken(t), r.H/2)
-		w := max(4, r.W*float32(m.UsedPercent)/100)
+		p.Fill(r, track, r.H/2)
+		if pct <= 0 {
+			return
+		}
+		w := max(r.H, r.W*float32(pct)/100)
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: min(w, r.W), H: r.H}, fill, r.H/2)
 	})
 }

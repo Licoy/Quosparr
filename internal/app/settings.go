@@ -474,6 +474,12 @@ func (s *Settings) SetQuotaResetTimeFormat(v store.ResetTimeFormat) bool {
 	return s.Update(func(p *store.Preferences) { p.QuotaResetTimeFormat = v })
 }
 
+// SetQuotaDisplayMode selects whether independent quota rows show remaining or
+// used percentage.
+func (s *Settings) SetQuotaDisplayMode(v store.QuotaDisplayMode) bool {
+	return s.Update(func(p *store.Preferences) { p.QuotaDisplayMode = v })
+}
+
 // SetTokenUsageChartStyle selects the token usage chart style.
 func (s *Settings) SetTokenUsageChartStyle(v store.ChartStyle) bool {
 	return s.Update(func(p *store.Preferences) { p.TokenUsageChartStyle = v })

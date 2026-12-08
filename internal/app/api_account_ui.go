@@ -478,7 +478,7 @@ func apiBalanceBlock(c *ui.Context, l l10n.Localizer, q *apiquota.Quota, view ac
 		return
 	}
 	used := min(100, max(0, int(f*100+0.5)))
-	accountMeter(c, l, meterSpec{title: title, remaining: 100 - used, used: used, trailing: value, current: view.current}, view)
+	accountMeter(c, l, meterSpec{title: title, remaining: 100 - used, used: used, trailing: value, current: view.current, balance: true}, view)
 }
 
 // apiTierBadge is the "API" plan badge of a relay account, the same for

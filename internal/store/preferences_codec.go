@@ -83,6 +83,7 @@ func readPreferences(r *reader) Preferences {
 	p.ThemeColor = readThemeColor(r, "themeColor")
 	p.FontFamily = readFontFamily(r, "fontFamily")
 	p.QuotaResetTimeFormat = readResetTimeFormat(r, "quotaResetTimeFormat")
+	p.QuotaDisplayMode = readQuotaDisplayMode(r, "quotaDisplayMode")
 	p.ProxyTestURL = readProxyTestURL(r, "proxyTestURL")
 	p.ShowsSpeedAnalysis = r.bool("showsSpeedAnalysis", p.ShowsSpeedAnalysis)
 	p.ShowsCacheAnalysis = r.bool("showsCacheAnalysis", p.ShowsCacheAnalysis)

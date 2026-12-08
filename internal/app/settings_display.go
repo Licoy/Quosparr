@@ -277,6 +277,12 @@ func (u *settingsUI) moduleConfig(c *ui.Context, m store.Module, p store.Prefere
 				s.SetQuotaResetTimeFormat(v)
 			}
 		})
+		line(tx(l, xQuotaDisplayMode), tx(l, xQuotaDisplayModeHint), func() {
+			if v, ok := choose(c, "quota-display-mode", tx(l, xQuotaDisplayMode), p.QuotaDisplayMode, store.QuotaDisplayModes(),
+				func(v store.QuotaDisplayMode) string { return quotaDisplayModeName(l, v) }, ro); ok {
+				s.SetQuotaDisplayMode(v)
+			}
+		})
 	case store.ModuleTokenUsage:
 		line(l.Text(l10n.KeyTokenUsageChartStyle), "", func() {
 			if v, ok := choose(c, "chart-style", l.Text(l10n.KeyTokenUsageChartStyle), p.TokenUsageChartStyle, store.ChartStyles(),

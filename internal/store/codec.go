@@ -215,6 +215,17 @@ func readResetTimeFormat(r *reader, key string) ResetTimeFormat {
 	return ResetTimeFormat(s)
 }
 
+// readQuotaDisplayMode decodes the Go-only quota display mode leniently:
+// anything but a known value falls back to showing remaining percentage.
+func readQuotaDisplayMode(r *reader, key string) QuotaDisplayMode {
+	raw, ok := r.take(key)
+	var s string
+	if !ok || json.Unmarshal(raw, &s) != nil || !QuotaDisplayMode(s).Valid() {
+		return QuotaDisplayRemaining
+	}
+	return QuotaDisplayMode(s)
+}
+
 // readModules decodes the module order. Unknown module names are dropped (a
 // newer app may know more modules); a non-array, or a non-string element, is
 // an error.

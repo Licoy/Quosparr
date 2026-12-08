@@ -104,6 +104,9 @@ type Preferences struct {
 	// QuotaResetTimeFormat is Go-only too: omitted for the relative countdown,
 	// and an unreadable value falls back to it.
 	QuotaResetTimeFormat ResetTimeFormat `json:"quotaResetTimeFormat,omitempty"`
+	// QuotaDisplayMode is Go-only too: omitted for remaining percentage, and an
+	// unreadable value falls back to it.
+	QuotaDisplayMode QuotaDisplayMode `json:"quotaDisplayMode,omitempty"`
 	// ProxyTestURL is Go-only as well: the site "Test Connection" fetches,
 	// omitted for DefaultProxyTestURL, and an unreadable value falls back to it.
 	ProxyTestURL string `json:"proxyTestURL,omitempty"`
@@ -261,6 +264,9 @@ func (p *Preferences) Normalize() {
 	p.FontFamily = NormalizeFontFamily(p.FontFamily)
 	if !p.QuotaResetTimeFormat.Valid() {
 		p.QuotaResetTimeFormat = ResetTimeRelative
+	}
+	if !p.QuotaDisplayMode.Valid() {
+		p.QuotaDisplayMode = QuotaDisplayRemaining
 	}
 	p.ProxyTestURL = NormalizeProxyTestURL(p.ProxyTestURL)
 	p.normalizeStatusBarProviders()
