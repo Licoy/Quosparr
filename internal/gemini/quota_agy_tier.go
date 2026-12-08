@@ -45,7 +45,7 @@ func ReadAGYTier(ctx context.Context, path, method string) (Tier, error) {
 		return Tier{}, err
 	}
 	defer func() { _ = bridge.Close() }()
-	cmd := exec.CommandContext(ctx, path, "acp")
+	cmd := exec.Command(path, "acp")
 	platform.HideConsoleWindow(cmd)
 	cmd.WaitDelay = time.Second
 	cmd.Env = agyEnv(cmd.Environ(), bridge.Env())
@@ -55,16 +55,23 @@ func ReadAGYTier(ctx context.Context, path, method string) (Tier, error) {
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdin.Close()
 		return Tier{}, ErrAGYUnavailable
 	}
-	if err := cmd.Start(); err != nil {
+	proc, err := startAGYProcess(ctx, cmd)
+	if err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
+		if ctx.Err() != nil {
+			return Tier{}, ctx.Err()
+		}
 		return Tier{}, ErrAGYUnavailable
 	}
 	tier, err := acpTierExchange(stdin, json.NewDecoder(io.LimitReader(stdout, agyOutputLimit)), method)
 	// Closing stdin ends the server; one that lingers is stopped shortly after.
 	_ = stdin.Close()
-	stop := time.AfterFunc(agyTierExitGrace, func() { _ = cmd.Process.Kill() })
-	_ = cmd.Wait()
+	stop := time.AfterFunc(agyTierExitGrace, proc.Kill)
+	_ = proc.Wait()
 	stop.Stop()
 	if ctx.Err() != nil {
 		if parentCtx.Err() == nil {

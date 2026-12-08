@@ -25,9 +25,10 @@ const (
 	// 1.1.11 added read-only print-mode /usage. Require the session settings
 	// override verified since 1.5.8 to keep /usage out of model prompts.
 	// 1.5.22 added a dedicated subcommand with the same output.
-	agyPrintUsageVersion = "1.5.8"
-	agyUsageVersion      = "1.5.22"
-	agyOutputLimit       = 128 << 10
+	agyPrintUsageVersion    = "1.5.8"
+	agyUsageVersion         = "1.5.22"
+	agyOutputLimit          = 128 << 10
+	agyDisableAutoUpdateEnv = "AGY_CLI_DISABLE_AUTO_UPDATE=true"
 )
 
 var (
@@ -107,13 +108,16 @@ func ReadAGYQuota(ctx context.Context, path string, now time.Time) (QuotaSnapsho
 }
 
 func runAGY(ctx context.Context, path string, proxyEnv []string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, path, args...)
+	cmd := exec.Command(path, args...)
 	platform.HideConsoleWindow(cmd)
 	cmd.WaitDelay = time.Second
 	cmd.Env = agyEnv(cmd.Environ(), proxyEnv)
 	var stdout, stderr agyOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	proc, err := startAGYProcess(ctx, cmd)
+	if err == nil {
+		err = proc.Wait()
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -136,16 +140,19 @@ func runAGY(ctx context.Context, path string, proxyEnv []string, args ...string)
 
 func agyEnv(base, extra []string) []string {
 	env := slices.DeleteFunc(slices.Clone(base), agyFilteredEnv)
+	env = append(env, agyDisableAutoUpdateEnv)
 	return append(env, extra...)
 }
 
-// The quota is attributed to the saved Google sign-in and routed through
-// Quosparr's netx proxy. Strip auth overrides and inherited proxy variables
+// The quota is attributed to the saved Google sign-in, routed through
+// Quosparr's netx proxy, and never triggers agy's background auto-updater.
+// Strip auth overrides, auto-update overrides, and inherited proxy variables
 // (both cases, since lowercase https_proxy overrides HTTPS_PROXY in agy).
 func agyFilteredEnv(variable string) bool {
 	name, _, _ := strings.Cut(variable, "=")
 	switch strings.ToUpper(name) {
 	case "AGY_ADC_AUTH", "GEMINI_API_KEY", "ANTIGRAVITY_GEMINI_DIR",
+		"AGY_CLI_DISABLE_AUTO_UPDATE",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY":
 		return true
 	}

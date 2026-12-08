@@ -59,7 +59,11 @@
 // matches that account. Both quota and ACP plan invocations route their
 // network traffic through Quosparr's netx proxy bridge (stripping inherited
 // proxy environment variables so real proxy credentials never enter the child
-// process, and failing closed when netx is blocked). RefreshAll skips other
+// process, and failing closed when netx is blocked), disable agy's background
+// auto-updater via AGY_CLI_DISABLE_AUTO_UPDATE=true (stripping inherited
+// overrides), and run inside a managed process tree (a non-breakaway Job
+// Object on Windows, a process group on Unix) so timeouts, cancellations, and
+// completion never leave orphan descendants behind. RefreshAll skips other
 // accounts and leaves their cache and metadata intact. Sync follows the
 // official login without reading quota and can resolve accounts that lack a
 // local identity.

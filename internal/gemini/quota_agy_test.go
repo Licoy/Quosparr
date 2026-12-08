@@ -101,10 +101,58 @@ func TestAGYPathFindsDefaultInstallWithoutPATH(t *testing.T) {
 	}
 }
 
+func TestAGYEnv(t *testing.T) {
+	base := []string{
+		"PATH=/usr/bin",
+		"AGY_ADC_AUTH=true",
+		"GEMINI_API_KEY=secret",
+		"ANTIGRAVITY_GEMINI_DIR=/tmp/alt",
+		"agy_cli_disable_auto_update=false",
+		"AGY_CLI_DISABLE_AUTO_UPDATE=1",
+		"http_proxy=http://127.0.0.1:1",
+		"HTTPS_PROXY=http://127.0.0.1:2",
+		"all_proxy=socks5://127.0.0.1:3",
+		"NO_PROXY=*",
+		"KEEP_ME=ok",
+	}
+	extra := []string{"HTTPS_PROXY=http://bridge", "NO_PROXY=127.0.0.1"}
+	got := agyEnv(base, extra)
+
+	disableCount := 0
+	keepOK := false
+	bridgeProxy := false
+	for _, kv := range got {
+		name, val, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(name) {
+		case "AGY_ADC_AUTH", "GEMINI_API_KEY", "ANTIGRAVITY_GEMINI_DIR", "HTTP_PROXY", "ALL_PROXY":
+			t.Fatalf("stripped env var leaked: %q", kv)
+		case "AGY_CLI_DISABLE_AUTO_UPDATE":
+			disableCount++
+			if name != "AGY_CLI_DISABLE_AUTO_UPDATE" || val != "true" {
+				t.Fatalf("auto-update env = %q, want AGY_CLI_DISABLE_AUTO_UPDATE=true", kv)
+			}
+		case "HTTPS_PROXY":
+			if val != "http://bridge" {
+				t.Fatalf("unexpected HTTPS_PROXY = %q", kv)
+			}
+			bridgeProxy = true
+		case "KEEP_ME":
+			keepOK = val == "ok"
+		}
+	}
+	if disableCount != 1 {
+		t.Fatalf("AGY_CLI_DISABLE_AUTO_UPDATE occurrences = %d, want 1", disableCount)
+	}
+	if !keepOK || !bridgeProxy {
+		t.Fatalf("expected preserved and extra vars in %v", got)
+	}
+}
+
 func TestReadAGYQuotaUsesReadOnlyCommand(t *testing.T) {
 	t.Setenv("AGY_ADC_AUTH", "true")
 	t.Setenv("GEMINI_API_KEY", "synthetic-value")
 	t.Setenv("ANTIGRAVITY_GEMINI_DIR", t.TempDir())
+	t.Setenv("agy_cli_disable_auto_update", "false")
 	for _, tc := range []struct {
 		version string
 		args    string
@@ -114,6 +162,9 @@ func TestReadAGYQuotaUsesReadOnlyCommand(t *testing.T) {
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			path := fakeAGY(t, `
+if [ "${AGY_CLI_DISABLE_AUTO_UPDATE}" != "true" ]; then
+  exit 11
+fi
 if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
   printf '%s\n' '`+tc.version+`'
   exit 0

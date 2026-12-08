@@ -20,6 +20,7 @@ func fakeACP(t *testing.T, dir, initResult, authReply string) string {
 	return fakeAGY(t, `
 [ "$*" = "acp" ] || exit 2
 [ -z "${AGY_ADC_AUTH}${GEMINI_API_KEY}${ANTIGRAVITY_GEMINI_DIR}" ] || exit 3
+[ "${AGY_CLI_DISABLE_AUTO_UPDATE}" = "true" ] || exit 3
 IFS= read -r line || exit 4
 printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{}}'
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":`+initResult+`}'
@@ -40,6 +41,7 @@ func TestReadAGYTierReadsPlanFromAuthenticate(t *testing.T) {
 	t.Setenv("AGY_ADC_AUTH", "true")
 	t.Setenv("GEMINI_API_KEY", "synthetic-value")
 	t.Setenv("ANTIGRAVITY_GEMINI_DIR", t.TempDir())
+	t.Setenv("agy_cli_disable_auto_update", "false")
 	dir := t.TempDir()
 	path := fakeACP(t, dir, acpInitWithTier, acpAuthUltra)
 	tier, err := ReadAGYTier(context.Background(), path, acpMethodBusiness)
