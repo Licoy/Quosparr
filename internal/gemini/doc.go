@@ -4,48 +4,63 @@
 //
 // # Official login
 //
-// The three clients share one credential: a JSON document
+// The official credential is a JSON document.
 //
-//	{"token":{"access_token","token_type","refresh_token","expiry"},"auth_method","id_token"?}
+//	{"token":{"access_token","token_type","refresh_token","expiry"},"auth_method","id_token"?,"id_token_email"?}
 //
-// stored in the system keychain under service "gemini", account
-// "antigravity". On macOS the item value is "go-keyring-base64:" followed by
-// the base64 of that JSON and is read and written through /usr/bin/security
-// with the secret on stdin only; on Windows (target "gemini:antigravity") and
-// Linux (Secret Service) the raw JSON goes through go-keyring so both sides
-// read each other's items. Two files may mirror it:
-// ~/.gemini/jetski-standalone-oauth-token and
-// ~/.gemini/antigravity-cli/antigravity-oauth-token.
+// Each load checks agy's session marker under ~/.gemini. Normally,
+// antigravity-unified-session selects the "antigravity-unified" account
+// in keychain service "gemini". Its only fallback is the mirror file
+// antigravity-cli/antigravity-oauth-token-unified.
 //
-// Reading tries the keychain first, then the files in that order. Writing
-// always writes the keychain and writes a mirror file only when it already
-// exists; every target is read back. A failure at any step restores every
-// target to its previous bytes (or absence) and verifies the restore; when
-// that is not possible the error is a *PartialWriteError. Unknown JSON fields
-// of the document are kept when tokens are rewritten. The pre-2.0 state
-// database is not supported.
+// On Linux (WSL, SSH or no session bus), or with
+// AGY_CLI_FORCE_FILE_TOKEN_STORAGE set to "1" or "true", the marker is
+// antigravity-cli/antigravity-oauth-token-unified-session instead. It
+// selects only the existing CLI file above. If that file is missing,
+// installation returns ErrOfficialCredentialMissing and the current
+// account stays unchanged.
+//
+// A missing marker selects the legacy account "antigravity", followed
+// by jetski-standalone-oauth-token and antigravity-cli/antigravity-oauth-token.
+// AGY_UNIFIED_LOGIN skips the marker check and selects the legacy login
+// unless unset, empty, "1", "true" or "on". Both environment variables
+// ignore case and surrounding whitespace. Quosparr never changes the
+// markers or falls back to credentials from the other mode.
+//
+// On macOS the keychain value is "go-keyring-base64:" followed by the
+// base64 of the JSON. Reads and writes use /usr/bin/security with the
+// secret supplied only on stdin. On Windows (target "gemini:<account>")
+// and Linux (Secret Service) the raw JSON goes through go-keyring.
+//
+// Each write uses the same targets through verification and rollback.
+// It updates the selected keychain item and only existing mirror files,
+// or just the CLI file for file-only Unified Login. Each target is read
+// back. On failure Quosparr restores and verifies the previous state,
+// returning a *PartialWriteError if restoration fails. Token rewrites
+// preserve unknown JSON fields. The pre-2.0 state database is unsupported.
 //
 // # Library
 //
 // Managed accounts live in <Quosparr data>/accounts, shared with the other
 // providers: gemini-index.json plus one gemini-<hash> directory per account
 // holding credential.json (0600, atomic writes).
-// The index never holds tokens. An account is the Google subject ("sub");
-// when no subject is known, the case-folded email. Ids are "gemini-" plus the
-// stable hash of that key. An official login whose refresh token equals a
-// managed copy is that account without any network call; otherwise the
-// identity comes from the id_token claims, else from the userinfo endpoint.
+// The index never holds tokens. The account key is the Google subject
+// ("sub") or, if unknown, the case-folded email. IDs are "gemini-" plus
+// the stable hash of that key. Local identification of a valid official
+// login tries a matching managed refresh token, then an id_token with both
+// sub and email, then the top-level id_token_email. Pasted credentials
+// and file imports cannot establish identity from that field alone. Sync can
+// query userinfo when the local identity is unknown.
 //
-// The official login is written only by an explicit switch, by bootstrapping
-// the first account of an empty library, and by refreshing the current
-// account's token. Refreshing any other account changes its managed copy
-// only. Pasted credentials bootstrap an empty library the same way and
-// re-pasting the current account also updates the official login; packs
-// (shared transfer format, provider "gemini") and previewed files only ever
-// write the library. The current account cannot be removed. All module
-// operations are serialized. A switch is refused while Antigravity or agy
-// runs unless the caller allows it; restarting those clients is the
-// caller's job.
+// Browser sign-in and pasted credentials set the first official login
+// when the library is empty and no official login exists. Explicit
+// switches and refreshing or pasting the current account's credentials
+// also update the official login. Refreshing any other account changes
+// only its managed copy. Packs (shared transfer format, provider "gemini")
+// and previewed files only ever write the library. The current account
+// cannot be removed. All module operations are serialized. A switch is
+// refused while Antigravity or agy runs unless the caller allows it.
+// Restarting those clients is the caller's job.
 //
 // # Tokens and quota
 //

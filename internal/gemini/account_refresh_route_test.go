@@ -96,6 +96,45 @@ func TestQuotaRoutingAGYReadsOnlyCurrentAccount(t *testing.T) {
 	}
 }
 
+func TestQuotaRoutingAGYVerifiesOfficialEmail(t *testing.T) {
+	e := newModuleEnv(t)
+	marker := filepath.Join(e.home, ".gemini", "antigravity-unified-session")
+	writeFile(t, marker, nil)
+	e.unified.data, e.unified.has = []byte(`{"token":{"access_token":"a"},"id_token_email":" User@example.com "}`), true
+	e.setOfficial([]byte(`{"token":{"access_token":"c"},"id_token_email":"other@example.com"}`))
+	e.module.DiscoverAGY = func() string { return quotaTestAGYPath }
+	runs := 0
+	e.module.AGYQuota = func(context.Context, string, time.Time) (QuotaSnapshot, error) {
+		runs++
+		if runs == 1 {
+			e.unified.data = []byte(`{"token":{"access_token":"b"},"id_token_email":"user@EXAMPLE.COM"}`)
+		} else if err := os.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
+		return QuotaSnapshot{Source: SourceAGY, UpdatedAt: testNow}, nil
+	}
+	ctx := context.Background()
+	target := RefreshTarget{Kind: RefreshCurrent}
+	report := e.module.Refresh(ctx, target)
+	id := (Identity{Email: "user@example.com"}).StableID()
+	if len(report.Outcomes) != 1 || report.Outcomes[0].AccountID != id || report.Outcomes[0].Err != nil || len(report.Outcomes[0].Snapshot) == 0 {
+		t.Fatalf("CLI refresh with official email = %+v", report.Outcomes)
+	}
+	current, err := e.module.requireAccount(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := cacheRouteTestQuota(t, e, current)
+	report = e.module.Refresh(ctx, target)
+	if runs != 2 || len(report.Outcomes) != 1 || !errors.Is(report.Outcomes[0].Err, ErrAGYIdentityUnverified) {
+		t.Fatalf("account changed during CLI refresh = %+v", report.Outcomes)
+	}
+	assertRouteTestCache(t, e, cached)
+	if e.oauth.refreshCalls != 0 || len(e.quota.tokens) != 0 {
+		t.Fatal("the CLI refresh used direct credentials")
+	}
+}
+
 func TestQuotaRoutingAGYAddsPlanFromACP(t *testing.T) {
 	ctx := context.Background()
 	e := newModuleEnv(t)

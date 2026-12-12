@@ -19,7 +19,7 @@ import (
 	"github.com/licoy/quosparr/internal/usage"
 )
 
-// geminiKeychain opens the keychain item the Antigravity clients share.
+// geminiKeychain opens the keychain item for the selected Antigravity session.
 // Tests replace it so they never read the real login.
 var geminiKeychain = gemini.SystemKeychain
 
@@ -27,7 +27,7 @@ var geminiKeychain = gemini.SystemKeychain
 // the official login from the keychain and home's mirror files.
 func newGeminiModule(home, version string) *gemini.Module {
 	st := gemini.NewStore(platform.RunwayDir(home), home)
-	st.Official.Keychain = geminiKeychain()
+	st.Official.Keychain = geminiKeychain
 	mod := gemini.NewModule(st)
 	mod.AppVersion = version
 	return mod

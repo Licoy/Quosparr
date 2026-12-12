@@ -101,6 +101,30 @@ func TestLoadAdoptsOfficialLoginAndFollowsExternalChanges(t *testing.T) {
 	}
 }
 
+func TestOfficialEmailKeepsExistingAccountAndPrefersIDToken(t *testing.T) {
+	e := newModuleEnv(t)
+	ctx := context.Background()
+	existing := e.login(t, "s1", "one@example.com", "r1")
+	e.setOfficial([]byte(`{"token":{"refresh_token":"r2"},"id_token_email":"ONE@example.com"}`))
+	state, err := e.module.Load(ctx)
+	if err != nil || state.CurrentAccountID != existing.ID || len(state.Accounts) != 1 || e.oauth.refreshCalls != 0 {
+		t.Fatalf("official email should match the existing account locally: %+v, %v", state, err)
+	}
+	e.setOfficial([]byte(`{"token":{"refresh_token":"r3"},"id_token":"` + idToken("s2", "two@example.com") + `","id_token_email":"one@example.com"}`))
+	state, err = e.module.Load(ctx)
+	if err != nil || state.CurrentAccountID != (Identity{Subject: "s2"}).StableID() || len(state.Accounts) != 2 {
+		t.Fatalf("the ID token should take precedence over the official email: %+v, %v", state, err)
+	}
+}
+
+func TestPasteDoesNotTrustOfficialEmail(t *testing.T) {
+	e := newModuleEnv(t)
+	result, state, err := e.module.ImportPastedText(context.Background(), `{"token":{"access_token":"a"},"id_token_email":"one@example.com"}`)
+	if err != nil || result.FailureCount() != 1 || len(state.Accounts) != 0 {
+		t.Fatalf("pasted email alone must not identify an account: %+v, %v", result, err)
+	}
+}
+
 func TestBrowserLoginBootstrapsEmptyLibraryOnly(t *testing.T) {
 	e := newModuleEnv(t)
 	first := e.login(t, "s1", "one@example.com", "r1")

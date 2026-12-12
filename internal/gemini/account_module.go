@@ -300,9 +300,8 @@ func safeImportFailureMessage(err error) string {
 	return failureImportFailed
 }
 
-// identify names the account of cred: a managed copy with the same refresh
-// token, else the id_token claims, else userinfo (refreshing an expired
-// access token in memory first).
+// identify tries the local login first, then userinfo (refreshing an
+// expired access token in memory first).
 func (m *Module) identify(ctx context.Context, cred Credential) (Identity, error) {
 	if identity, err := m.identifyLocally(ctx, cred); err == nil {
 		return identity, nil
@@ -318,13 +317,27 @@ func (m *Module) identify(ctx context.Context, cred Credential) (Identity, error
 }
 
 func (m *Module) identifyLocally(_ context.Context, cred Credential) (Identity, error) {
-	if account, ok := m.Store.AccountForLogin(cred); ok {
-		return account.Identity, nil
-	}
-	if claims := cred.IDTokenIdentity(); claims.Subject != "" && claims.Email != "" {
-		return claims, nil
+	if identity, ok := m.loginIdentity(cred); ok {
+		return identity, nil
 	}
 	return Identity{}, ErrIdentityUnknown
+}
+
+// loginIdentity keeps partial claims for matching an existing account.
+// The bool reports whether the login can identify an account on its own.
+func (m *Module) loginIdentity(cred Credential) (Identity, bool) {
+	if account, ok := m.Store.AccountForLogin(cred); ok {
+		return account.Identity, true
+	}
+	id := cred.IDTokenIdentity()
+	if id.Subject != "" && id.Email != "" {
+		return id, true
+	}
+	if cred.officialEmail != "" {
+		id.Email = cred.officialEmail
+		return id, true
+	}
+	return id, false
 }
 
 // reconcileOfficialIdentity makes the library follow the official login:
@@ -369,10 +382,7 @@ func (m *Module) followOfficial(ctx context.Context, previousID string, identify
 	}
 	var cred Credential
 	if err == nil {
-		cred, err = ParseCredential(data)
-		if err != nil {
-			err = ErrOfficialCredentialMalformed
-		}
+		cred, err = parseOfficialCredential(data)
 	}
 	switch {
 	case errors.Is(err, ErrOfficialCredentialMissing):
@@ -406,9 +416,9 @@ func (m *Module) importOfficial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cred, err := ParseCredential(data)
+	cred, err := parseOfficialCredential(data)
 	if err != nil {
-		return ErrOfficialCredentialMalformed
+		return err
 	}
 	identity, err := m.identify(ctx, cred)
 	if err != nil {
@@ -479,14 +489,17 @@ func (m *Module) installCurrentAccount(ctx context.Context, id string) error {
 	}
 	defer func() { _ = lock.Release() }()
 
-	if err := m.keepReplacedLogin(ctx, target); err != nil {
+	official, err := m.Store.Official.target()
+	if err != nil {
+		return err
+	}
+	if err := m.keepReplacedLogin(ctx, official, target); err != nil {
 		return err
 	}
 	originalIndex, err := m.Store.LoadIndex()
 	if err != nil {
 		return err
 	}
-	official := m.Store.Official
 	st, err := official.capture(ctx)
 	if err != nil {
 		return err
@@ -505,15 +518,15 @@ func (m *Module) installCurrentAccount(ctx context.Context, id string) error {
 	return nil
 }
 
-func (m *Module) keepReplacedLogin(ctx context.Context, target Credential) error {
-	data, err := m.Store.Official.Load(ctx)
+func (m *Module) keepReplacedLogin(ctx context.Context, official officialTarget, target Credential) error {
+	data, err := official.Load(ctx)
 	if errors.Is(err, ErrOfficialCredentialMissing) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	cred, err := ParseCredential(data)
+	cred, err := parseOfficialCredential(data)
 	if err != nil || sameLogin(cred, target) {
 		return nil
 	}
@@ -552,9 +565,9 @@ func (m *Module) officialFor(ctx context.Context, id string) ([]byte, Credential
 	if err != nil {
 		return nil, Credential{}, err
 	}
-	cred, err := ParseCredential(data)
+	cred, err := parseOfficialCredential(data)
 	if err != nil {
-		return nil, Credential{}, ErrOfficialCredentialMalformed
+		return nil, Credential{}, err
 	}
 	managedData, err := m.Store.LoadCredentialData(id)
 	if err != nil {
@@ -568,8 +581,11 @@ func (m *Module) officialFor(ctx context.Context, id string) ([]byte, Credential
 	if err != nil {
 		return nil, Credential{}, err
 	}
-	if !sameLogin(cred, managed) && !identitiesMatch(cred.IDTokenIdentity(), account.Identity) {
-		return nil, Credential{}, &CredentialIdentityMismatchError{ID: id}
+	if !sameLogin(cred, managed) {
+		identity, _ := m.loginIdentity(cred)
+		if !identitiesMatch(identity, account.Identity) {
+			return nil, Credential{}, &CredentialIdentityMismatchError{ID: id}
+		}
 	}
 	return data, cred, nil
 }
@@ -590,12 +606,16 @@ func (m *Module) syncOfficial(ctx context.Context, id string, original, refreshe
 	if err != nil {
 		return err
 	}
-	current, err := m.Store.Official.Load(ctx)
+	official, err := m.Store.Official.target()
+	if err != nil {
+		return err
+	}
+	current, err := official.Load(ctx)
 	if err != nil {
 		return err
 	}
 	if index.CurrentAccountID != id || !bytes.Equal(bytes.TrimSpace(current), bytes.TrimSpace(original)) {
 		return nil
 	}
-	return m.Store.Official.Install(ctx, refreshed)
+	return official.Install(ctx, refreshed)
 }

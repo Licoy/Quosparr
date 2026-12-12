@@ -40,7 +40,7 @@ Quosparr 是適用於 macOS、Windows、Linux 的原生選單列 / 系統匣應�
 **Gemini**
 
 - 查看 Google Antigravity 回傳的剩餘額度、重設時間及可用的訂閱方案。在設定的「服務商帳號 › Gemini」中，自動讀取依全域重新整理間隔更新目前帳號，手動重新整理無須等待自動重新整理間隔。安裝官方 `agy` CLI 後僅更新目前登入帳號，批次重新整理時其他帳號保留上次讀取結果。未安裝 CLI 時，可以主動開啟直接使用憑證更新單一或所有託管帳號，Google 可能標記使用此選項的帳號。
-- 帳號：透過瀏覽器登入 Google、匯入目前登入、貼上憑證 JSON 或匯入帳號檔案；目前登入會自動加入，支援別名、排序與匯出。瀏覽器登入只加入帳號庫（帳號庫為空且本機尚未登入時的第一個帳號除外）；確認切換後寫入 App 與 `agy` 共用的系統憑證，macOS 上正在執行的 Antigravity 桌面 App 可在切換時重新啟動，Windows 與 Linux 上的 App 以及正在執行的 `agy` 需自行重新啟動。
+- 可透過瀏覽器登入 Google、匯入目前登入、貼上憑證 JSON 或匯入帳號檔案。目前登入會自動加入，支援別名、排序與匯出。瀏覽器登入會將帳號加入帳號庫，僅在帳號庫為空且 Antigravity 尚未登入時將其設為目前帳號。確認切換後會更新 Antigravity 登入。macOS 上正在執行的 Antigravity 桌面 App 可在切換時重新啟動，Windows 與 Linux 上的 App 以及正在執行的 `agy` 需自行重新啟動。
 - 從 App 與 `agy` 的本機工作階段統計 token 用量、API 等價成本、熱力圖、最近工作階段與速率分析。成本依 models.dev 價格估算：Gemini 模型用 Google 價格，Antigravity 中的 Claude 模型用 Anthropic 價格；沒有內建價格表，價格目錄同步後才顯示成本，未知模型不給精確費用。
 
 **Grok**
@@ -129,7 +129,7 @@ Linux 需要 GTK3、AppIndicator、支援系統匣的桌面環境，以及可用
 - 建議本機已安裝並使用 Codex。Codex 資料來自 `CODEX_HOME`，預設為 `~/.codex`，Windows 上預設為 `%USERPROFILE%\.codex`。
 - 僅支援 `file` 憑證儲存方式（Codex `config.toml` 中未設定 `cli_auth_credentials_store` 時即為此方式）。`keyring`、`auto`、`ephemeral` 會顯示不支援，並阻止匯入與切換帳號。
 - Claude 面板從 `CLAUDE_CONFIG_DIR`（未設定時為 `~/.claude`）讀取 Claude Code 設定，訂閱用量需要 Claude.ai 登入，API Key 或閘道不提供這份用量；瀏覽器登入無須安裝或先執行 CLI，在你明確切換前只寫帳號庫；已有 CLI 登入會自動加入，也可貼上憑證 JSON 或從檔案匯入；真實瀏覽器授權和切換仍需隔離帳號驗收
-- Gemini 面板需要安裝並登入新版 Google Antigravity 桌面 App 或 `agy` CLI，兩者共用系統憑證（macOS 鑰匙圈、Windows 認證管理員或 Linux Secret Service）中的同一份登入；不支援 2.0 以前的舊版 Antigravity，也不支援 Gemini CLI。本機資料來自 `~/.gemini`。目前登入會自動加入；Quosparr 中的瀏覽器登入在你明確切換前只寫帳號庫；真實瀏覽器授權、切換與用戶端重新啟動仍需隔離帳號驗收
+- Gemini 面板需要安裝並登入新版 Google Antigravity 桌面 App 或 `agy` CLI。不支援 2.0 以前的舊版 Antigravity，也不支援 Gemini CLI。本機資料來自 `~/.gemini`。Quosparr 會跟隨目前的工作階段，支援統一登入（Unified Login），可透過官方憑證中的電子郵件地址在本機識別帳號。系統憑證儲存在 macOS 鑰匙圈、Windows 認證管理員或 Linux Secret Service 中。真實瀏覽器授權、切換與用戶端重新啟動仍需隔離帳號驗收
 - 使用 Grok 面板前需要安裝[官方 Grok CLI](https://docs.x.ai/build/overview)：
 
   ```bash
@@ -157,7 +157,7 @@ Linux 需要 GTK3、AppIndicator、支援系統匣的桌面環境，以及可用
 - 官方 `~/.codex/auth.json` 只會在 OAuth 重新整理回寫，或你確認切換帳號時寫入。重新整理非目前帳號只會更新帳號庫中的副本。
 - Claude 憑證在 macOS 上經 `/usr/bin/security` 讀取鑰匙圈，在 Windows 與 Linux 上讀取 `<config>/.credentials.json`。託管副本位於 `~/.quosparr/accounts/claude-<stable-id>/auth.json`，只含 `claudeAiOauth`。索引 `claude-index.json` 不含 token。切換保留 MCP 權杖，並只替換 `.claude.json` 的 `oauthAccount`。Quosparr 不重新整理目前帳號。
 - API 帳號的 Key 只保存在託管副本（`~/.quosparr/accounts/<id>/auth.json` 或 `claude-api-<id>/auth.json`），索引只保存 Base URL、模型與餘額快取。餘額與模型請求只發往你填寫的站點，並遵循代理設定。被修改的 `config.toml` 與 `settings.json` 會先備份到 `~/.quosparr/backups`；首次寫入 `settings.json` 時會依鍵名重新排序
-- Gemini 憑證讀取 Antigravity 用戶端共用的系統憑證項目（macOS 上經 `/usr/bin/security`，密鑰只經標準輸入傳入），讀不到時依序讀取 `~/.gemini/jetski-standalone-oauth-token` 與 `~/.gemini/antigravity-cli/antigravity-oauth-token`。託管副本位於 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`，索引 `gemini-index.json` 不含 token。只有切換、空帳號庫加入第一個帳號、重新整理目前帳號的 token 時才寫入官方登入：寫入系統憑證並只更新已存在的鏡像檔案，逐一讀回校驗，失敗時還原原登入。Antigravity 或 `agy` 正在執行時切換需先確認。
+- Gemini 先讀取目前工作階段對應的系統憑證（`antigravity-unified` 或 `antigravity`），再尋找 `~/.gemini` 下相同模式的憑證檔案。macOS 上僅透過標準輸入將密鑰傳給 `/usr/bin/security`。託管副本位於 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`，索引 `gemini-index.json` 不含 token。切換帳號、更新目前帳號的 token 或重新貼上目前帳號的憑證時，會更新對應的系統憑證和現有鏡像。帳號庫為空且 Antigravity 尚未登入時，首次瀏覽器登入或貼上憑證也會寫入。統一登入僅使用檔案儲存時只讀寫現有的 `agy` 憑證檔案，缺少該檔案時寫入失敗，目前帳號不變。每次寫入後都會讀回驗證，失敗時嘗試還原先前的登入。Antigravity 或 `agy` 正在執行時切換需先確認。
 - Grok 憑證從 `$GROK_HOME/auth.json` 讀取，託管副本位於 `~/.quosparr/accounts/grok-<stable-id>/auth.json`。Grok 切換帳號只會取代 OAuth / 相容 legacy scope，並保留 API Key 與未知 scope。此操作僅保證新的工作階段使用新帳號；已在執行的 Grok 行程不會被終止，且可能寫回舊帳號，因此切換前應用程式會顯示警告。
 - 工作階段修復只處理 `session_index.jsonl`，寫入前會先備份。工作階段日誌只有在你於「工作階段管理」中選取並確認後才會移到系統資源回收筒，移動前逐一複核檔案未變更，不會永久刪除，也不改寫官方索引或資料庫。Gemini 例外：刪除其工作階段前先備份所改動的工作階段索引資料庫，只移除檔案已全部移走的工作階段項目，其餘時候只從私有暫存副本讀取這些資料庫。
 - Skill 與 MCP 的啟停、修復和刪除都在你確認後才執行：設定檔寫入前先備份到 `~/.quosparr/backups`，刪除的 skill 先進入可復原的 Quosparr Skill 回收站，MCP 清單不顯示金鑰以及 env、headers 的值。
