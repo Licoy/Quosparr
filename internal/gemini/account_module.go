@@ -335,8 +335,7 @@ func (m *Module) loginIdentity(cred Credential) (Identity, bool) {
 		return id, true
 	}
 	if cred.officialEmail != "" {
-		id.Email = cred.officialEmail
-		return id, true
+		return Identity{Email: cred.officialEmail}, true
 	}
 	return id, false
 }

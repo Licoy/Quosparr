@@ -122,7 +122,7 @@ func TestPasteDoesNotTrustOfficialEmail(t *testing.T) {
 	current := e.login(t, "s1", "one@example.com", "r1")
 	other := e.login(t, "s2", "two@example.com", "r2")
 	e.oauth.userinfo = `{"id":"s1","email":"one@example.com"}`
-	text := `{"token":{"access_token":"new","expiry":"2039-04-10T00:00:00Z"},"id_token_email":"two@example.com"}`
+	text := `{"token":{"access_token":"new","expiry":"2039-04-10T00:00:00Z"},"id_token":"` + idToken("s2", "") + `","id_token_email":"two@example.com"}`
 	result, state, err := e.module.ImportPastedText(context.Background(), text)
 	if err != nil || result.SuccessCount() != 1 || state.CurrentAccountID != current.ID {
 		t.Fatalf("paste must keep the account identified by userinfo, got %d imports and current ID %q, want %q, err %v", result.SuccessCount(), state.CurrentAccountID, current.ID, err)
