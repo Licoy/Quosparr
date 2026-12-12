@@ -10,10 +10,11 @@ import (
 	"time"
 )
 
-// Official keychain item.
+// Official keychain items.
 const (
-	KeychainService = "gemini"
-	KeychainAccount = "antigravity"
+	KeychainService        = "gemini"
+	KeychainAccount        = "antigravity"
+	keychainUnifiedAccount = "antigravity-unified"
 
 	keyringBase64Prefix = "go-keyring-base64:"
 	keyringHexPrefix    = "go-keyring-encoded:"

@@ -40,7 +40,7 @@ Quosparr는 macOS, Windows, Linux용 네이티브 메뉴 막대 / 시스템 트�
 **Gemini**
 
 - Google Antigravity가 반환한 남은 할당량과 초기화 시각, 그리고 제공되는 경우 구독 등급을 표시합니다. 설정 › 공급자 계정 › Gemini의 자동 조회는 전체 새로고침 간격에 맞춰 현재 계정을 갱신합니다. 수동 새로고침은 이 간격을 기다리지 않고 실행할 수 있습니다. 공식 `agy` CLI가 설치되어 있으면 로그인한 계정만 갱신하며, 일괄 새로고침 시 다른 계정은 마지막 조회 결과를 유지합니다. CLI가 없는 경우 자격 증명으로 직접 조회하는 옵션을 켜면 관리 계정을 개별 또는 일괄 갱신할 수 있습니다. Google이 이 옵션을 사용한 계정에 플래그를 지정할 수 있습니다.
-- 계정: 브라우저로 Google에 로그인하거나 현재 로그인 가져오기, 자격 증명 JSON 붙여넣기, 계정 파일 가져오기를 지원합니다. 현재 로그인은 자동으로 추가되며 별칭, 정렬, 내보내기도 됩니다. 브라우저 로그인은 계정 라이브러리에만 추가합니다(라이브러리가 비어 있고 로그인도 없을 때의 첫 계정은 예외). 확인 후 전환하면 App과 `agy`가 함께 쓰는 시스템 자격 증명에 기록하며, macOS에서는 실행 중인 Antigravity 데스크톱 App을 전환할 때 다시 시작할 수 있고, Windows와 Linux의 App과 실행 중인 `agy`는 직접 다시 시작해야 합니다.
+- 브라우저로 Google에 로그인하거나 현재 로그인 가져오기, 자격 증명 JSON 붙여넣기, 계정 파일 가져오기를 이용할 수 있습니다. 현재 로그인은 자동으로 추가되며 별칭, 정렬, 내보내기도 지원합니다. 브라우저로 로그인하면 계정이 라이브러리에 추가되며, 라이브러리가 비어 있고 Antigravity에 로그인하지 않은 경우에만 현재 계정으로 설정됩니다. 전환을 확인하면 Antigravity 로그인이 업데이트됩니다. macOS에서는 실행 중인 Antigravity 데스크톱 App을 전환할 때 다시 시작할 수 있고, Windows와 Linux의 App과 실행 중인 `agy`는 직접 다시 시작해야 합니다.
 - App과 `agy`의 로컬 세션에서 토큰 사용량, API 환산 비용, 히트맵, 최근 세션, 속도 분석을 보여 줍니다. 비용은 models.dev 가격으로 추정하며 Gemini 모델은 Google 가격, Antigravity의 Claude 모델은 Anthropic 가격을 씁니다. 내장 가격표가 없어 가격 카탈로그를 동기화한 뒤에 비용이 표시되며, 알 수 없는 모델은 정확한 비용을 주지 않습니다.
 
 **Grok**
@@ -129,7 +129,7 @@ Linux에는 GTK3, AppIndicator, 트레이를 지원하는 데스크톱, 프록�
 - 이 컴퓨터에 Codex가 설치되어 사용 중인 것을 권장합니다. Codex 데이터는 `CODEX_HOME`(기본값 `~/.codex`, Windows는 `%USERPROFILE%\.codex`)에서 가져옵니다.
 - `file` 자격 증명 저장소만 지원합니다(Codex `config.toml`에 `cli_auth_credentials_store`가 없을 때의 기본값). `keyring`, `auto`, `ephemeral`은 지원되지 않는다고 표시되며 계정 가져오기와 전환이 차단됩니다.
 - Claude 패널은 `CLAUDE_CONFIG_DIR`이 설정되어 있으면 해당 디렉터리, 아니면 `~/.claude`의 Claude Code 설정을 읽습니다. 구독 사용량에는 Claude.ai 로그인이 필요하며 API 키나 게이트웨이는 제공하지 않습니다. 브라우저 로그인은 CLI 설치나 사전 실행 없이 가능하며 명시적으로 전환하기 전에는 계정 라이브러리에만 저장합니다. 기존 CLI 로그인은 자동으로 추가되며 자격 증명 JSON 붙여넣기나 파일 가져오기도 가능합니다. 실제 브라우저 인증과 전환은 격리 계정에서 인수 검증해야 합니다.
-- Gemini 패널은 새 Google Antigravity 데스크톱 App 또는 `agy` CLI를 설치하고 로그인해야 합니다. 둘은 시스템 자격 증명 저장소(macOS 키체인, Windows 자격 증명 관리자, Linux Secret Service)의 같은 로그인을 함께 씁니다. 2.0 미만의 이전 Antigravity와 Gemini CLI는 지원하지 않습니다. 로컬 데이터는 `~/.gemini`에서 읽습니다. 현재 로그인은 자동으로 추가되며, Quosparr의 브라우저 로그인은 명시적으로 전환하기 전에는 계정 라이브러리에만 저장합니다. 실제 브라우저 인증, 전환, 클라이언트 재시작은 격리 계정에서 인수 검증해야 합니다.
+- Gemini 패널은 새 Google Antigravity 데스크톱 App 또는 `agy` CLI를 설치하고 로그인해야 합니다. 2.0 미만의 이전 Antigravity와 Gemini CLI는 지원하지 않습니다. 로컬 데이터는 `~/.gemini`에서 읽습니다. Quosparr는 통합 로그인(Unified Login)을 포함해 현재 세션을 따르며 공식 자격 증명의 이메일 주소로 기기에서 계정을 식별할 수 있습니다. 시스템 자격 증명 저장소는 macOS 키체인, Windows 자격 증명 관리자 또는 Linux Secret Service입니다. 실제 브라우저 인증, 전환, 클라이언트 재시작은 격리 계정에서 인수 검증해야 합니다.
 - Grok 패널에는 [공식 Grok CLI](https://docs.x.ai/build/overview)가 필요합니다.
 
   ```bash
@@ -157,7 +157,7 @@ Linux에는 GTK3, AppIndicator, 트레이를 지원하는 데스크톱, 프록�
 - 공식 `~/.codex/auth.json`은 OAuth 새로고침 때, 또는 사용자가 계정 전환을 확인했을 때만 씁니다. 현재가 아닌 계정을 새로고침하면 라이브러리 사본만 업데이트합니다.
 - Claude 자격 증명은 macOS에서 `/usr/bin/security`로 키체인을 읽고, Windows와 Linux에서는 `<config>/.credentials.json`을 읽습니다. 관리 사본은 `~/.quosparr/accounts/claude-<stable-id>/auth.json`이며 `claudeAiOauth`만 담습니다. 인덱스 `claude-index.json`에는 토큰이 없습니다. 전환은 MCP 토큰을 유지하고 `.claude.json`의 `oauthAccount`만 바꿉니다. Quosparr는 현재 계정을 새로고침하지 않습니다.
 - API 계정 키는 관리 사본(`~/.quosparr/accounts/<id>/auth.json` 또는 `claude-api-<id>/auth.json`)에만 저장되고, 인덱스에는 Base URL, 모델, 잔액 캐시만 남습니다. 잔액과 모델 요청은 입력한 사이트로만 프록시 설정을 따라 전송됩니다. 수정되는 `config.toml`과 `settings.json`은 먼저 `~/.quosparr/backups`에 백업되며, `settings.json`에 처음 기록할 때 키 순서가 정렬됩니다.
-- Gemini 자격 증명은 Antigravity 클라이언트가 함께 쓰는 시스템 자격 증명 항목에서 읽으며(macOS에서는 `/usr/bin/security`를 쓰고 비밀 값은 표준 입력으로만 전달), 없으면 `~/.gemini/jetski-standalone-oauth-token`, `~/.gemini/antigravity-cli/antigravity-oauth-token` 순으로 읽습니다. 관리 사본은 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`이며 인덱스 `gemini-index.json`에는 토큰이 없습니다. 공식 로그인은 전환할 때, 빈 라이브러리에 첫 계정을 추가할 때, 현재 계정의 토큰을 새로고침할 때만 기록합니다. 시스템 자격 증명과 이미 있는 미러 파일만 쓰고 하나씩 다시 읽어 확인하며, 실패하면 이전 로그인으로 되돌립니다. Antigravity나 `agy`가 실행 중이면 전환 전에 확인을 받습니다.
+- Gemini는 현재 세션에 해당하는 시스템 자격 증명(`antigravity-unified` 또는 `antigravity`)을 먼저 확인한 뒤 `~/.gemini` 아래에서 같은 모드의 파일을 찾습니다. macOS에서는 비밀 값을 표준 입력으로만 `/usr/bin/security`에 전달합니다. 관리 사본은 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`에 있으며 인덱스 `gemini-index.json`에는 토큰이 없습니다. 계정을 전환하거나 현재 계정의 토큰을 갱신하거나 자격 증명을 다시 붙여넣으면 해당 시스템 항목과 기존 미러 파일을 업데이트합니다. 라이브러리가 비어 있고 Antigravity에 로그인하지 않은 경우에는 첫 브라우저 로그인이나 자격 증명 붙여넣기 때도 기록합니다. 파일에만 저장하는 통합 로그인에서는 기존 `agy` 자격 증명 파일만 사용합니다. 이 파일이 없으면 쓰기에 실패하고 현재 계정은 바뀌지 않습니다. 기록한 항목은 각각 다시 읽어 확인하고 실패하면 이전 로그인 복원을 시도합니다. Antigravity나 `agy`가 실행 중이면 전환 전에 확인을 받습니다.
 - Grok 자격 증명은 `$GROK_HOME/auth.json`에서 읽으며 관리 사본은 `~/.quosparr/accounts/grok-<stable-id>/auth.json`에 있습니다. Grok 전환은 OAuth / 호환 레거시 범위만 바꾸고 API 키와 알 수 없는 범위는 유지합니다. 새 세션에만 보장되며, 실행 중인 Grok 프로세스는 종료되지 않고 이전 계정을 다시 쓸 수 있으므로 앱이 전환 전에 경고합니다.
 - 세션 복구는 `session_index.jsonl`만 다루며 먼저 백업합니다. 세션 로그는 세션 관리에서 직접 선택하고 확인한 경우에만 시스템 휴지통으로 옮기며, 옮기기 전에 파일이 바뀌지 않았는지 하나씩 다시 확인합니다. 영구 삭제하지 않고 공식 인덱스나 데이터베이스도 고쳐 쓰지 않습니다. 예외로 Gemini 세션을 삭제할 때는 수정할 세션 인덱스 데이터베이스를 먼저 백업하고, 파일이 모두 옮겨진 세션의 항목만 지웁니다. 그 밖에는 이 데이터베이스를 비공개 임시 사본으로만 읽습니다.
 - Skill과 MCP의 켜기 / 끄기, 복구, 삭제는 확인을 받은 뒤에만 실행합니다. 구성 파일은 쓰기 전에 `~/.quosparr/backups`에 백업하고, 삭제한 skill은 먼저 복원 가능한 Quosparr Skill 휴지통으로 가며, MCP 목록에는 키나 env, headers 값을 표시하지 않습니다.
