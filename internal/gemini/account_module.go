@@ -3,6 +3,7 @@ package gemini
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strconv"
@@ -499,6 +500,19 @@ func (m *Module) installCurrentAccount(ctx context.Context, id string) error {
 	originalIndex, err := m.Store.LoadIndex()
 	if err != nil {
 		return err
+	}
+	// An imported email becomes an official identity hint on the next read.
+	// Keep it consistent with the account identified during import.
+	if _, present := target.root["id_token_email"]; present {
+		account, ok := originalIndex.Account(id)
+		if !ok {
+			return &AccountNotFoundError{ID: id}
+		}
+		setRaw(target.root, "id_token_email", account.Email())
+		data, err = json.Marshal(target.root)
+		if err != nil {
+			return err
+		}
 	}
 	st, err := official.capture(ctx)
 	if err != nil {

@@ -119,9 +119,16 @@ func TestOfficialEmailKeepsExistingAccountAndPrefersIDToken(t *testing.T) {
 
 func TestPasteDoesNotTrustOfficialEmail(t *testing.T) {
 	e := newModuleEnv(t)
-	result, state, err := e.module.ImportPastedText(context.Background(), `{"token":{"access_token":"a"},"id_token_email":"one@example.com"}`)
-	if err != nil || result.FailureCount() != 1 || len(state.Accounts) != 0 {
-		t.Fatalf("pasted email alone must not identify an account: %+v, %v", result, err)
+	current := e.login(t, "s1", "one@example.com", "r1")
+	other := e.login(t, "s2", "two@example.com", "r2")
+	e.oauth.userinfo = `{"id":"s1","email":"one@example.com"}`
+	text := `{"token":{"access_token":"new","expiry":"2039-04-10T00:00:00Z"},"id_token_email":"two@example.com"}`
+	result, state, err := e.module.ImportPastedText(context.Background(), text)
+	if err != nil || result.SuccessCount() != 1 || state.CurrentAccountID != current.ID {
+		t.Fatalf("paste must keep the account identified by userinfo, got %d imports and current ID %q, want %q, err %v", result.SuccessCount(), state.CurrentAccountID, current.ID, err)
+	}
+	if data, err := e.store.LoadCredentialData(other.ID); err != nil || mustCred(t, data).RefreshToken != "r2" {
+		t.Fatal("the pasted email must not redirect credentials to another account")
 	}
 }
 
