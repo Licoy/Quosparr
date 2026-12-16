@@ -71,15 +71,27 @@ func (k *fakeKeychain) get() ([]byte, bool) {
 type testEnv struct {
 	store    *Store
 	keychain *fakeKeychain
+	unified  *fakeKeychain
 	home     string
 }
 
 func newTestEnv(t *testing.T) testEnv {
 	t.Helper()
+	t.Setenv("AGY_UNIFIED_LOGIN", "")
 	home := t.TempDir()
-	kc := &fakeKeychain{}
-	store := NewStoreAt(filepath.Join(t.TempDir(), "gemini"), &OfficialCredentials{Keychain: kc, Files: OfficialFiles(home)})
-	return testEnv{store: store, keychain: kc, home: home}
+	kc, unified := &fakeKeychain{}, &fakeKeychain{}
+	official := &OfficialCredentials{home: home, Keychain: func(account string) Keychain {
+		switch account {
+		case "antigravity":
+			return kc
+		case "antigravity-unified":
+			return unified
+		default:
+			panic("unknown Antigravity keychain account")
+		}
+	}}
+	store := NewStoreAt(filepath.Join(t.TempDir(), "gemini"), official)
+	return testEnv{store: store, keychain: kc, unified: unified, home: home}
 }
 
 func idToken(sub, email string) string {

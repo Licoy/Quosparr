@@ -10,10 +10,10 @@ import (
 )
 
 // SystemKeychain is the official item in the Windows Credential Manager
-// (target "gemini:antigravity") or the Linux Secret Service, read and
+// (target "gemini:<account>") or the Linux Secret Service, read and
 // written through go-keyring like the Antigravity clients do.
-func SystemKeychain() Keychain {
-	return KeyringKeychain{Service: KeychainService, Account: KeychainAccount}
+func SystemKeychain(account string) Keychain {
+	return KeyringKeychain{Service: KeychainService, Account: account}
 }
 
 func newSecurityRunner() CommandRunner { return unsupportedRunner{} }

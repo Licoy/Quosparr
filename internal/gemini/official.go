@@ -6,6 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
 
 	"github.com/licoy/quosparr/internal/platform"
 )
@@ -19,8 +22,16 @@ const (
 	officialFilePerm    = 0o600
 )
 
-// OfficialFiles are the mirror files of home, in read order.
+// OfficialFiles lists all credential files for the presence check.
 func OfficialFiles(home string) []string {
+	return append(legacyOfficialFiles(home), unifiedOfficialFile(home))
+}
+
+func unifiedOfficialFile(home string) string {
+	return filepath.Join(home, officialDirName, officialCLIDirName, officialCLITokenRel+"-unified")
+}
+
+func legacyOfficialFiles(home string) []string {
 	dir := filepath.Join(home, officialDirName)
 	return []string{
 		filepath.Join(dir, officialTokenFile),
@@ -28,40 +39,98 @@ func OfficialFiles(home string) []string {
 	}
 }
 
-// OfficialCredentials is where the Antigravity clients keep their login:
-// the keychain item plus mirror files. Both are injectable.
+// OfficialCredentials selects the official login for each read or write.
 type OfficialCredentials struct {
-	// Keychain nil uses SystemKeychain().
-	Keychain Keychain
-	// Files are read in order after the keychain and written only when
-	// they already exist.
-	Files []string
+	Keychain func(account string) Keychain
+	home     string
+	fileOnly bool
 }
 
 // DefaultOfficialCredentials is the system keychain plus the files of home.
 func DefaultOfficialCredentials(home string) *OfficialCredentials {
-	return &OfficialCredentials{Keychain: SystemKeychain(), Files: OfficialFiles(home)}
+	return &OfficialCredentials{Keychain: SystemKeychain, home: home, fileOnly: agyFileStorage()}
 }
 
-func (o *OfficialCredentials) keychain() Keychain {
-	if o.Keychain != nil {
-		return o.Keychain
+func agyFileStorage() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"))) {
+	case "1", "true":
+		return true
 	}
-	return SystemKeychain()
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	for _, name := range []string{"WSL_DISTRO_NAME", "WSL_INTEROP", "SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"} {
+		if os.Getenv(name) != "" {
+			return true
+		}
+	}
+	if release, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil && strings.Contains(strings.ToLower(string(release)), "microsoft") {
+		return true
+	}
+	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join("/run/user", strconv.Itoa(os.Getuid()), "bus"))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// A write keeps its selected targets through verification and rollback,
+// even if agy changes its session marker in the meantime.
+type officialTarget struct {
+	keychain Keychain
+	files    []string
+}
+
+func (o *OfficialCredentials) target() (officialTarget, error) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("AGY_UNIFIED_LOGIN"))) {
+	case "", "1", "true", "on":
+		unified := unifiedOfficialFile(o.home)
+		marker := filepath.Join(o.home, officialDirName, "antigravity-unified-session")
+		if o.fileOnly {
+			marker = unified + "-session"
+		}
+		_, err := os.Stat(marker)
+		switch {
+		case err == nil:
+			target := officialTarget{files: []string{unified}}
+			if !o.fileOnly {
+				target.keychain = o.Keychain(keychainUnifiedAccount)
+			}
+			return target, nil
+		case !errors.Is(err, os.ErrNotExist):
+			return officialTarget{}, &AccountIOError{Message: "Unable to check the Antigravity session marker.", Cause: err}
+		}
+	}
+	return officialTarget{keychain: o.Keychain(KeychainAccount), files: legacyOfficialFiles(o.home)}, nil
 }
 
 // Load returns the official credential JSON: the keychain item, else the
 // first mirror file that exists. When the keychain fails and no file exists,
 // the keychain error is returned.
 func (o *OfficialCredentials) Load(ctx context.Context) ([]byte, error) {
-	data, keyErr := o.keychain().Load(ctx)
+	target, err := o.target()
+	if err != nil {
+		return nil, err
+	}
+	return target.Load(ctx)
+}
+
+func (o officialTarget) loadKeychain(ctx context.Context) ([]byte, error) {
+	if o.keychain == nil {
+		return nil, ErrOfficialCredentialMissing
+	}
+	return o.keychain.Load(ctx)
+}
+
+func (o officialTarget) Load(ctx context.Context) ([]byte, error) {
+	data, keyErr := o.loadKeychain(ctx)
 	if keyErr == nil {
 		return data, nil
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	for _, path := range o.Files {
+	for _, path := range o.files {
 		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -82,14 +151,13 @@ type officialState struct {
 }
 
 type fileState struct {
-	path    string
-	data    []byte
-	existed bool
+	path string
+	data []byte
 }
 
-func (o *OfficialCredentials) capture(ctx context.Context) (officialState, error) {
+func (o officialTarget) capture(ctx context.Context) (officialState, error) {
 	var st officialState
-	data, err := o.keychain().Load(ctx)
+	data, err := o.loadKeychain(ctx)
 	switch {
 	case err == nil:
 		st.keychain, st.hadKeychain = data, true
@@ -100,24 +168,35 @@ func (o *OfficialCredentials) capture(ctx context.Context) (officialState, error
 	default:
 		return officialState{}, err
 	}
-	for _, path := range o.Files {
+	for _, path := range o.files {
 		data, err := os.ReadFile(path)
 		switch {
 		case err == nil:
-			st.files = append(st.files, fileState{path: path, data: data, existed: true})
+			st.files = append(st.files, fileState{path: path, data: data})
 		case errors.Is(err, os.ErrNotExist):
-			st.files = append(st.files, fileState{path: path})
+			continue
 		default:
 			return officialState{}, &AccountIOError{Message: "Unable to read the Antigravity credential file.", Cause: err}
 		}
 	}
+	if o.keychain == nil && len(st.files) == 0 {
+		return officialState{}, ErrOfficialCredentialMissing
+	}
 	return st, nil
 }
 
-// Install writes data to the keychain and to the mirror files that exist,
+// Install writes data to the selected keychain item and existing files,
 // and reads each back. On failure everything is restored; a failed restore
 // is a *PartialWriteError.
 func (o *OfficialCredentials) Install(ctx context.Context, data []byte) error {
+	target, err := o.target()
+	if err != nil {
+		return err
+	}
+	return target.Install(ctx, data)
+}
+
+func (o officialTarget) Install(ctx context.Context, data []byte) error {
 	if _, err := ParseCredential(data); err != nil {
 		return err
 	}
@@ -128,7 +207,7 @@ func (o *OfficialCredentials) Install(ctx context.Context, data []byte) error {
 	return o.installOver(ctx, data, st)
 }
 
-func (o *OfficialCredentials) installOver(ctx context.Context, data []byte, st officialState) error {
+func (o officialTarget) installOver(ctx context.Context, data []byte, st officialState) error {
 	err := o.write(ctx, data, st)
 	if err == nil {
 		return nil
@@ -139,8 +218,7 @@ func (o *OfficialCredentials) installOver(ctx context.Context, data []byte, st o
 	return err
 }
 
-func (o *OfficialCredentials) write(ctx context.Context, data []byte, st officialState) error {
-	kc := o.keychain()
+func writeKeychain(ctx context.Context, kc Keychain, data []byte) error {
 	if err := kc.Save(ctx, data); err != nil {
 		return err
 	}
@@ -151,10 +229,16 @@ func (o *OfficialCredentials) write(ctx context.Context, data []byte, st officia
 	if !bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(data)) {
 		return ErrKeychainVerify
 	}
-	for _, f := range st.files {
-		if !f.existed {
-			continue
+	return nil
+}
+
+func (o officialTarget) write(ctx context.Context, data []byte, st officialState) error {
+	if o.keychain != nil {
+		if err := writeKeychain(ctx, o.keychain, data); err != nil {
+			return err
 		}
+	}
+	for _, f := range st.files {
 		if err := writeOfficialFile(f.path, data); err != nil {
 			return err
 		}
@@ -163,24 +247,18 @@ func (o *OfficialCredentials) write(ctx context.Context, data []byte, st officia
 }
 
 // restore puts every target back and verifies it.
-func (o *OfficialCredentials) restore(ctx context.Context, st officialState) error {
-	kc := o.keychain()
+func (o officialTarget) restore(ctx context.Context, st officialState) error {
 	var errs []error
-	if st.hadKeychain {
-		if err := kc.Save(ctx, st.keychain); err != nil {
+	if kc := o.keychain; kc != nil {
+		if st.hadKeychain {
+			errs = append(errs, writeKeychain(ctx, kc, st.keychain))
+		} else if err := kc.Remove(ctx); err != nil {
 			errs = append(errs, err)
-		} else if got, err := kc.Load(ctx); err != nil || !bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(st.keychain)) {
-			errs = append(errs, errors.Join(ErrKeychainVerify, err))
+		} else if _, err := kc.Load(ctx); !errors.Is(err, ErrOfficialCredentialMissing) {
+			errs = append(errs, ErrKeychainVerify)
 		}
-	} else if err := kc.Remove(ctx); err != nil {
-		errs = append(errs, err)
-	} else if _, err := kc.Load(ctx); !errors.Is(err, ErrOfficialCredentialMissing) {
-		errs = append(errs, ErrKeychainVerify)
 	}
 	for _, f := range st.files {
-		if !f.existed {
-			continue
-		}
 		if current, err := os.ReadFile(f.path); err == nil && bytes.Equal(current, f.data) {
 			continue
 		}

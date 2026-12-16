@@ -40,7 +40,7 @@ Quosparr 是面向 macOS、Windows、Linux 的原生菜单栏 / 系统托盘应�
 **Gemini**
 
 - 查看 Google Antigravity 返回的剩余额度、重置时间及可用的订阅档位。在设置的「服务商账号 › Gemini」中，自动读取按全局刷新间隔更新当前账号，手动刷新无需等待自动刷新间隔。安装官方 `agy` CLI 后仅刷新当前登录账号，批量刷新时其他账号保留上次读数。未安装 CLI 时，可主动开启直接使用凭据刷新单个或全部托管账号，Google 可能标记使用此选项的账号
-- 账号：通过浏览器登录 Google、导入当前登录、粘贴凭据 JSON 或导入账号文件；当前登录会自动加入，支持别名、排序与导出。浏览器登录只加入账号库（账号库为空且本机尚未登录时的第一个账号除外）；确认切换后写入 App 与 `agy` 共用的系统凭据，macOS 上正在运行的 Antigravity 桌面 App 可在切换时重启，Windows 与 Linux 上的 App 以及正在运行的 `agy` 需自行重新启动
+- 可通过浏览器登录 Google、导入当前登录、粘贴凭据 JSON 或导入账号文件。当前登录会自动加入，支持别名、排序与导出。浏览器登录会将账号加入账号库，仅在账号库为空且 Antigravity 尚未登录时将其设为当前账号。确认切换后会更新 Antigravity 登录。macOS 上正在运行的 Antigravity 桌面 App 可在切换时重启，Windows 与 Linux 上的 App 以及正在运行的 `agy` 需自行重新启动
 - 从 App 与 `agy` 的本机会话统计 Token 用量、API 等价成本、热力图、最近会话和速率分析。成本按 models.dev 价格估算：Gemini 模型用 Google 价格，Antigravity 中的 Claude 模型用 Anthropic 价格；没有内置价格表，价格目录同步后才显示成本，未知模型不给精确费用
 
 **Grok**
@@ -129,7 +129,7 @@ Linux 需要 GTK3、AppIndicator、支持托盘的桌面，以及可用的 Secre
 - 建议本机已安装并使用 Codex。Codex 数据来自 `CODEX_HOME`，默认 `~/.codex`，Windows 默认 `%USERPROFILE%\.codex`
 - 仅支持 `file` 凭据存储（Codex `config.toml` 中未设置 `cli_auth_credentials_store` 时即为该方式）；`keyring`、`auto`、`ephemeral` 会提示不支持，并阻止导入与切号
 - Claude 面板从 `CLAUDE_CONFIG_DIR`（未设置时为 `~/.claude`）读取 Claude Code 配置，订阅用量需要 Claude.ai 登录，API Key 或网关不提供这份用量；浏览器登录无需安装或先运行 CLI，在你显式切换前只写账号库；已有 CLI 登录会自动加入，也可粘贴凭据 JSON 或从文件导入；真实浏览器授权和切号仍需隔离账号验收
-- Gemini 面板需要安装并登录新版 Google Antigravity 桌面 App 或 `agy` CLI，二者共用系统凭据（macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service）中的同一份登录；不支持 2.0 以下的旧版 Antigravity，也不支持 Gemini CLI。本机数据来自 `~/.gemini`。当前登录会自动加入；Quosparr 中的浏览器登录在你显式切换前只写账号库；真实浏览器授权、切号与客户端重启仍需隔离账号验收
+- Gemini 面板需要安装并登录新版 Google Antigravity 桌面 App 或 `agy` CLI。不支持 2.0 以下的旧版 Antigravity，也不支持 Gemini CLI。本机数据来自 `~/.gemini`。Quosparr 跟随当前会话，支持统一登录（Unified Login），可通过官方凭据中的邮箱在本机识别账号。系统凭据存储在 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service 中。真实浏览器授权、切号与客户端重启仍需隔离账号验收
 - 使用 Grok 面板前需要安装 [官方 Grok CLI](https://docs.x.ai/build/overview)：
 
   ```bash
@@ -157,7 +157,7 @@ Linux 需要 GTK3、AppIndicator、支持托盘的桌面，以及可用的 Secre
 - 官方 `~/.codex/auth.json` 仅在 OAuth 刷新回写或你确认切号时写入；刷新非当前账号只更新账号库副本
 - Claude 凭据在 macOS 上经 `/usr/bin/security` 读取钥匙串，在 Windows 与 Linux 上读取 `<config>/.credentials.json`。托管副本位于 `~/.quosparr/accounts/claude-<stable-id>/auth.json`，只含 `claudeAiOauth`。索引 `claude-index.json` 不含 token。切号保留 MCP 令牌，并只替换 `.claude.json` 的 `oauthAccount`。Quosparr 不刷新当前账号
 - API 账号的 Key 只保存在托管副本（`~/.quosparr/accounts/<id>/auth.json` 或 `claude-api-<id>/auth.json`），索引只保存 Base URL、模型与余额缓存。余额与模型请求只发往你填写的站点，并遵循代理设置。被修改的 `config.toml` 与 `settings.json` 会先备份到 `~/.quosparr/backups`；首次写入 `settings.json` 时会按键名重新排序
-- Gemini 凭据读取 Antigravity 客户端共用的系统凭据条目（macOS 上经 `/usr/bin/security`，密钥只经标准输入传入），读不到时依次读取 `~/.gemini/jetski-standalone-oauth-token` 与 `~/.gemini/antigravity-cli/antigravity-oauth-token`。托管副本位于 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`，索引 `gemini-index.json` 不含 token。只有切号、空账号库加入第一个账号、刷新当前账号的 token 时才写官方登录：写入系统凭据并只更新已存在的镜像文件，逐一读回校验，失败时恢复原登录。Antigravity 或 `agy` 正在运行时切号需先确认
+- Gemini 先读取当前会话对应的系统凭据（`antigravity-unified` 或 `antigravity`），再查找 `~/.gemini` 下同一模式的凭据文件。macOS 上仅通过标准输入向 `/usr/bin/security` 传入密钥。托管副本位于 `~/.quosparr/accounts/gemini-<stable-id>/credential.json`，索引 `gemini-index.json` 不含 token。切号、刷新当前账号的 token 或重新粘贴当前账号凭据时，会更新对应的系统凭据和已有镜像。账号库为空且 Antigravity 尚未登录时，首次浏览器登录或粘贴凭据也会写入。统一登录采用纯文件存储时只读写已有的 `agy` 凭据文件，缺少该文件时写入失败，当前账号不变。每次写入后都会读回校验，失败时尝试恢复原登录。Antigravity 或 `agy` 正在运行时切号需先确认
 - Grok 凭据从 `$GROK_HOME/auth.json` 读取，托管副本位于 `~/.quosparr/accounts/grok-<stable-id>/auth.json`。Grok 切号只替换 OAuth / 兼容 legacy scope，保留 API Key 与未知 scope，且仅保证新会话使用新账号；已运行的 Grok 进程不会被终止，可能写回旧账号，因此切换前会给出提示
 - 会话修复只处理 `session_index.jsonl`，写入前先备份。会话日志只有在你于“会话管理”中选中并确认后才会移到系统回收站，移动前逐个复核文件未变化，不会永久删除，也不改写官方索引或数据库；Gemini 例外：删除其会话前先备份所改动的会话索引数据库，只移除文件已全部移走的会话条目，其余时候只从私有临时副本读取这些数据库
 - Skill 与 MCP 的启停、修复和删除都在你确认后才执行：配置文件写入前先备份到 `~/.quosparr/backups`，删除的 skill 先进入可恢复的 Quosparr Skill 回收站，MCP 列表不显示密钥以及 env、headers 的值

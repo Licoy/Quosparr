@@ -11,8 +11,8 @@ import (
 )
 
 // SystemKeychain is the official item in the login keychain.
-func SystemKeychain() Keychain {
-	return SecurityKeychain{Service: KeychainService, Account: KeychainAccount}
+func SystemKeychain(account string) Keychain {
+	return SecurityKeychain{Service: KeychainService, Account: account}
 }
 
 func newSecurityRunner() CommandRunner { return execRunner{} }

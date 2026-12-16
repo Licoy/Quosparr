@@ -1,8 +1,6 @@
 package app
 
 import (
-	"path/filepath"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/licoy/quosparr/internal/codex"
 	"github.com/licoy/quosparr/internal/gemini"
@@ -102,10 +100,10 @@ func (u *settingsUI) changeGeminiQuotaCredentialFallback(f *accountForm, on bool
 
 // geminiFolder holds the official Antigravity login files; "" without a store.
 func (rt *liveApp) geminiFolder() string {
-	if !rt.geminiReady() || rt.geminiMod.Store.Official == nil || len(rt.geminiMod.Store.Official.Files) == 0 {
+	if !rt.geminiReady() {
 		return ""
 	}
-	return filepath.Dir(rt.geminiMod.Store.Official.Files[0])
+	return rt.geminiMod.Store.GeminiHome()
 }
 
 func renderGeminiAccountRow(c *ui.Context, u *settingsUI, f *accountForm, rt *liveApp, acc codex.ManagedAccount, place rowPlace, current string, priv bool) {

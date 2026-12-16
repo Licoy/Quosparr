@@ -101,6 +101,37 @@ func TestLoadAdoptsOfficialLoginAndFollowsExternalChanges(t *testing.T) {
 	}
 }
 
+func TestOfficialEmailKeepsExistingAccountAndPrefersIDToken(t *testing.T) {
+	e := newModuleEnv(t)
+	ctx := context.Background()
+	existing := e.login(t, "s1", "one@example.com", "r1")
+	e.setOfficial([]byte(`{"token":{"refresh_token":"r2"},"id_token_email":"ONE@example.com"}`))
+	state, err := e.module.Load(ctx)
+	if err != nil || state.CurrentAccountID != existing.ID || len(state.Accounts) != 1 || e.oauth.refreshCalls != 0 {
+		t.Fatalf("official email should match the existing account locally: %+v, %v", state, err)
+	}
+	e.setOfficial([]byte(`{"token":{"refresh_token":"r3"},"id_token":"` + idToken("s2", "two@example.com") + `","id_token_email":"one@example.com"}`))
+	state, err = e.module.Load(ctx)
+	if err != nil || state.CurrentAccountID != (Identity{Subject: "s2"}).StableID() || len(state.Accounts) != 2 {
+		t.Fatalf("the ID token should take precedence over the official email: %+v, %v", state, err)
+	}
+}
+
+func TestPasteDoesNotTrustOfficialEmail(t *testing.T) {
+	e := newModuleEnv(t)
+	current := e.login(t, "s1", "one@example.com", "r1")
+	other := e.login(t, "s2", "two@example.com", "r2")
+	e.oauth.userinfo = `{"id":"s1","email":"one@example.com"}`
+	text := `{"token":{"access_token":"new","expiry":"2039-04-10T00:00:00Z"},"id_token":"` + idToken("s2", "") + `","id_token_email":"two@example.com"}`
+	result, state, err := e.module.ImportPastedText(context.Background(), text)
+	if err != nil || result.SuccessCount() != 1 || state.CurrentAccountID != current.ID {
+		t.Fatalf("paste must keep the account identified by userinfo, got %d imports and current ID %q, want %q, err %v", result.SuccessCount(), state.CurrentAccountID, current.ID, err)
+	}
+	if data, err := e.store.LoadCredentialData(other.ID); err != nil || mustCred(t, data).RefreshToken != "r2" {
+		t.Fatal("the pasted email must not redirect credentials to another account")
+	}
+}
+
 func TestBrowserLoginBootstrapsEmptyLibraryOnly(t *testing.T) {
 	e := newModuleEnv(t)
 	first := e.login(t, "s1", "one@example.com", "r1")

@@ -76,8 +76,9 @@ type Credential struct {
 	AuthMethod   string
 	IDToken      string
 
-	root  map[string]json.RawMessage
-	token map[string]json.RawMessage
+	root          map[string]json.RawMessage
+	token         map[string]json.RawMessage
+	officialEmail string
 }
 
 // ParseCredential decodes a credential document. It needs a token object with
@@ -108,6 +109,16 @@ func ParseCredential(data []byte) (Credential, error) {
 	if c.AccessToken == "" && c.RefreshToken == "" {
 		return Credential{}, ErrInvalidCredential
 	}
+	return c, nil
+}
+
+// Only the official store may label a login with id_token_email.
+func parseOfficialCredential(data []byte) (Credential, error) {
+	c, err := ParseCredential(data)
+	if err != nil {
+		return Credential{}, ErrOfficialCredentialMalformed
+	}
+	c.officialEmail = trimSpace(rawString(c.root["id_token_email"]))
 	return c, nil
 }
 

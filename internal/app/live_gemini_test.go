@@ -28,7 +28,7 @@ func (noGeminiKeychain) Save(context.Context, []byte) error { return gemini.ErrK
 func (noGeminiKeychain) Remove(context.Context) error       { return nil }
 
 func init() {
-	geminiKeychain = func() gemini.Keychain { return noGeminiKeychain{} }
+	geminiKeychain = func(string) gemini.Keychain { return noGeminiKeychain{} }
 }
 
 func geminiTestModule(t *testing.T) *gemini.Module {
@@ -39,8 +39,9 @@ func geminiTestModule(t *testing.T) *gemini.Module {
 	if got := mod.Store.Root(); !strings.HasPrefix(got, home) {
 		t.Fatalf("store root %q is outside the temporary home", got)
 	}
-	if _, ok := mod.Store.Official.Keychain.(noGeminiKeychain); !ok {
-		t.Fatalf("the module must use the test keychain, got %T", mod.Store.Official.Keychain)
+	kc := mod.Store.Official.Keychain(gemini.KeychainAccount)
+	if _, ok := kc.(noGeminiKeychain); !ok {
+		t.Fatalf("the module must use the test keychain, got %T", kc)
 	}
 	return mod
 }

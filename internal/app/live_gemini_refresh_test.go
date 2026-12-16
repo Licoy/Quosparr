@@ -46,7 +46,8 @@ func (k *geminiFixtureKeychain) Remove(context.Context) error {
 func newGeminiQuotaRuntime(t *testing.T, p store.Preferences, configure func(*runway.Options)) *liveApp {
 	t.Helper()
 	mod := geminiTestModule(t)
-	mod.Store.Official.Keychain = &geminiFixtureKeychain{}
+	keychain := &geminiFixtureKeychain{}
+	mod.Store.Official.Keychain = func(string) gemini.Keychain { return keychain }
 	mod.OAuth.HTTP = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		t.Error("unexpected OAuth request")
 		return nil, errors.New("unexpected OAuth request")
