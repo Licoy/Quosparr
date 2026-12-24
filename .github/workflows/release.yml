@@ -47,7 +47,7 @@ jobs:
             update-notes.md
 
   v1-preflight:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     outputs:
       channel: ${{ steps.version.outputs.channel }}
     steps:
@@ -146,7 +146,7 @@ jobs:
 
   v1-macos:
     needs: [v1-preflight, ci-gate]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       # Same runner and builds as CI's go-package-macos, whose cache for this
@@ -169,7 +169,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
-          # Keep one macos-26 runner: concurrent hosted runners previously failed acquisition
+          # Keep one macOS runner: concurrent hosted runners previously failed acquisition
           mkdir -p dist-v1
           for arch in arm64 x86_64; do
             export V1_BUILD_DIR="$RUNNER_TEMP/v1-release-$arch"
@@ -260,7 +260,7 @@ jobs:
   v1-release:
     name: Create v1 release draft
     needs: [v1-preflight, v1-macos, v1-platforms, release-notes]
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     permissions:
       contents: write
     steps:
@@ -282,9 +282,12 @@ jobs:
           V1_UPDATE_CHANNEL: ${{ needs.v1-preflight.outputs.channel }}
           V1_RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          brew install sevenzip
+          # Homebrew has no Intel macOS bottle of sevenzip
           mkdir -p "$RUNNER_TEMP/v1-tools"
-          ln -s "$(command -v 7zz)" "$RUNNER_TEMP/v1-tools/7z"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/7z.tar.xz" https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac-x64.tar.xz
+          echo "3af68b124052da7fc2a246c96b0bea6a68bfee389baa788f4cead1a133445586  $RUNNER_TEMP/7z.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/7z.tar.xz" -C "$RUNNER_TEMP/v1-tools" 7zz
+          mv "$RUNNER_TEMP/v1-tools/7zz" "$RUNNER_TEMP/v1-tools/7z"
           export PATH="$RUNNER_TEMP/v1-tools:$PATH"
           python3 Scripts/stage-v1-config.py "$PWD" "$RUNNER_TEMP/v1-release-config"
           go run ./Scripts/release-assets notes -config "$RUNNER_TEMP/v1-release-config/mygo.json" -dir dist-v1 -notes update-notes.md

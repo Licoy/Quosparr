@@ -23,8 +23,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # macOS jobs use Intel runners: hosted arm64 ones often cannot be acquired,
+  # which cancels the whole run. Both architectures are still packaged.
   go-checks:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -140,7 +142,7 @@ jobs:
 
   go-package-macos:
     needs: go-checks
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
