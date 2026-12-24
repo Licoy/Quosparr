@@ -130,29 +130,30 @@ func (u *settingsUI) sessionList(c *ui.Context, actions SessionActions) {
 }
 
 // sessionSelectionBar tops the list: a box selecting every filtered
-// session, mixed while only some are, the counts, and on the right the
+// session that can be deleted, mixed while only some are, the counts, and on the right the
 // batch actions.
 func (u *settingsUI) sessionSelectionBar(c *ui.Context, list []sessions.ManagedSession, actions SessionActions) {
 	s, l, t := u.sessionsState(), u.L(), c.Theme()
 	selected := len(s.selectedItems())
-	all := len(list) > 0
-	for _, item := range list {
+	deletable := deletableSessions(list)
+	all := len(deletable) > 0
+	for _, item := range deletable {
 		if !s.selected[sessionKey(item)] {
 			all = false
 			break
 		}
 	}
 	listBar(c).Children(func() {
-		label := tx(l, xSessionsSelectFiltered, len(list))
+		label := tx(l, xSessionsSelectFiltered, len(deletable))
 		if all {
 			label = tx(l, xSessionsClearSelection)
 		}
-		if mixedCheckbox(c, "session-select-all", all, selected > 0, label, s.work.Running || len(list) == 0) {
+		if mixedCheckbox(c, "session-select-all", all, selected > 0, label, s.work.Running || len(deletable) == 0) {
 			if all {
 				s.clearSelection()
 			} else {
-				s.selected = make(map[string]bool, len(list))
-				for _, item := range list {
+				s.selected = make(map[string]bool, len(deletable))
+				for _, item := range deletable {
 					s.selected[sessionKey(item)] = true
 				}
 			}
@@ -180,7 +181,7 @@ func (u *settingsUI) sessionRow(c *ui.Context, item sessions.ManagedSession, act
 		title = l.Text(l10n.KeyUnknown)
 	}
 	listRow(c, "session-row-"+key, checked).Children(func() {
-		if ui.Checkbox(c.Key("session-check-"+key), &checked, "").Label(tx(l, xSessionsSelectOne, title)).Size(18, 18).Disabled(s.work.Running).Cursor(ui.CursorPointer).Changed() {
+		if ui.Checkbox(c.Key("session-check-"+key), &checked, "").Label(tx(l, xSessionsSelectOne, title)).Size(18, 18).Disabled(s.work.Running || item.ReadOnly).Cursor(ui.CursorPointer).Changed() {
 			if checked {
 				s.selected[key] = true
 			} else {
@@ -191,7 +192,9 @@ func (u *settingsUI) sessionRow(c *ui.Context, item sessions.ManagedSession, act
 		// does not open: their rows say so and do not open.
 		noDetail := item.Provider == sessions.ProviderGemini
 		button := ui.ButtonBase(c.Key("session-open-" + key)).Label(tx(l, xSessionsOpenDetails, title)).Grow(1).Basis(0)
-		if noDetail {
+		if item.ReadOnly {
+			button.Tooltip(tx(l, xSessionsGeminiExternal))
+		} else if noDetail {
 			button.Tooltip(tx(l, xSessionsGeminiNoDetail))
 		} else {
 			button.Cursor(ui.CursorPointer)
@@ -236,7 +239,11 @@ func (u *settingsUI) sessionActionButtons(c *ui.Context, item sessions.ManagedSe
 			s.notice, s.noticeErr = err.Error(), true
 		}
 	}
-	if actions.Delete != nil && IconButton(c, icTrash, tx(l, xSessionsDeleteOne), s.work.Running).Cursor(ui.CursorPointer).Clicked() {
+	label := tx(l, xSessionsDeleteOne)
+	if item.ReadOnly {
+		label = tx(l, xSessionsGeminiExternal)
+	}
+	if actions.Delete != nil && IconButton(c, icTrash, label, s.work.Running || item.ReadOnly).Cursor(ui.CursorPointer).Clicked() {
 		s.confirmDelete(sessionKey(item))
 	}
 }

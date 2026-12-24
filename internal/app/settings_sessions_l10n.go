@@ -69,6 +69,7 @@ const (
 	xSessionsGeminiBackup         textKey = "sessionsGeminiBackup"
 	xSessionsGeminiSelection      textKey = "sessionsGeminiSelection"
 	xSessionsGeminiNoDetail       textKey = "sessionsGeminiNoDetail"
+	xSessionsGeminiExternal       textKey = "sessionsGeminiExternal"
 )
 
 func init() {
@@ -165,6 +166,13 @@ func init() {
 			"Antigravity の会話内容の表示にはまだ対応していません",
 			"Просмотр содержимого бесед Antigravity пока не поддерживается",
 			"L’affichage du contenu des conversations Antigravity n’est pas encore pris en charge"},
+		xSessionsGeminiExternal: {"This session belongs to an external Antigravity client; delete it there",
+			"该会话属于外部 Antigravity 客户端，请在对应客户端中删除",
+			"此工作階段屬於外部 Antigravity 用戶端，請在該用戶端中刪除",
+			"이 세션은 외부 Antigravity 클라이언트의 것입니다. 해당 클라이언트에서 삭제하세요",
+			"このセッションは外部の Antigravity クライアントのものです。そのクライアントで削除してください",
+			"Этот сеанс принадлежит внешнему клиенту Antigravity; удалите его там",
+			"Cette session appartient à un client Antigravity externe ; supprimez-la dans ce client"},
 	} {
 		extraTexts[key] = texts
 	}

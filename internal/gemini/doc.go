@@ -128,14 +128,17 @@
 // # Local sessions
 //
 // SessionScanner reads the conversations of the desktop App
-// (~/.gemini/antigravity) and of agy (~/.gemini/antigravity-cli): titles
-// and times from conversation_summaries.db, token usage from each
-// conversations/<id>.db, always from a private temporary copy so the live
-// databases and their WAL are never opened. Encrypted .pb conversations are
-// counted as unreadable. DeleteManaged is the only writer: it runs only
-// while every touched client is stopped, backs up each summaries database
-// it edits first, moves the conversation files to the system Trash, and
-// removes the rows of the conversations whose files all moved.
+// (~/.gemini/antigravity), of agy (~/.gemini/antigravity-cli) and of ACP
+// clients (~/.gemini/antigravity-acp and the Antigravity profiles of T3
+// Code): titles and times from conversation_summaries.db, token usage from
+// each conversations/<id>.db, always from a private temporary copy so the
+// live databases and their WAL are never opened. Encrypted .pb conversations
+// are counted as unreadable. DeleteManaged is the only writer. It never
+// touches the data of an ACP client, whose sessions are listed as read-only:
+// whether such a client runs cannot be told. For the App and agy it runs
+// only while every touched client is stopped, backs up each summaries
+// database it edits first, moves the conversation files to the system Trash,
+// and removes the rows of the conversations whose files all moved.
 // RunningClients tells the App (an "Antigravity" executable) from agy, so
 // the caller can say which client owns a data root (SessionClientOf).
 // ScanCache weighs each call's whole prompt against its cache reads.

@@ -28,6 +28,9 @@ var (
 	ErrSessionBackup = errors.New("gemini: conversation summaries could not be backed up")
 	// ErrSessionSelection means a selection is not a scanned conversation.
 	ErrSessionSelection = errors.New("gemini: invalid conversation selection")
+	// ErrSessionExternal means a selected conversation belongs to an ACP
+	// client, whose files are only read.
+	ErrSessionExternal = errors.New("gemini: the conversation belongs to an external Antigravity client")
 )
 
 const (
@@ -36,7 +39,8 @@ const (
 	sessionBackupLayout  = "20060102T150405.000000000Z"
 )
 
-// ListManaged returns every conversation of both clients, newest first,
+// ListManaged returns every conversation, newest first. Those of the ACP
+// clients are ReadOnly and list no files; those of the App and the CLI come
 // with the files a deletion moves: the brain/<id> folder, the per-client
 // annotations/<id>.pbtxt, presence/<id>.lock and implicit/<id>.pb, and the
 // conversation database with its WAL and shared-memory files, last.
@@ -51,12 +55,17 @@ func (s SessionScanner) ListManaged(ctx context.Context) ([]sessions.ManagedSess
 	}
 	result := make([]sessions.ManagedSession, 0, len(entries))
 	for _, entry := range entries {
-		files, problem, err := sessionManagedFiles(entry)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
+		var files []sessions.ManagedFile
+		problem := ""
+		if !entry.root.external() {
+			var err error
+			files, problem, err = sessionManagedFiles(entry)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
 		item := sessions.Item{
 			ID: entry.id, Title: entry.title(), ProjectName: entry.projectName(), Cwd: entry.cwd(),
@@ -77,7 +86,7 @@ func (s SessionScanner) ListManaged(ctx context.Context) ([]sessions.ManagedSess
 		if problem != "" {
 			item.State = sessions.StateNeedsAttention
 		}
-		result = append(result, sessions.ManagedSession{Item: item, Provider: sessions.ProviderGemini, Path: entry.path, Root: entry.root.path, Files: files, Problem: problem})
+		result = append(result, sessions.ManagedSession{Item: item, Provider: sessions.ProviderGemini, Path: entry.path, Root: entry.root.path, Files: files, Problem: problem, ReadOnly: entry.root.external()})
 	}
 	return result, nil
 }
@@ -177,11 +186,12 @@ func sessionBrainFiles(root, dir string) ([]sessions.ManagedFile, string, error)
 }
 
 // DeleteManaged moves the files of the selected conversations to the system
-// Trash and removes their rows from every summaries database that lists
-// them (the CLI's also lists App conversations). It runs only when
-// ClientRunning reports every touched client stopped, and first copies each
-// summaries database it will edit into BackupDir. A conversation whose files
-// were not all moved keeps its rows.
+// Trash and removes their rows from every summaries database of the App and
+// the CLI that lists them (the CLI's also lists App conversations). ACP
+// clients' conversations are refused and their databases left alone. It runs
+// only when ClientRunning reports every touched client stopped, and first
+// copies each summaries database it will edit into BackupDir. A conversation
+// whose files were not all moved keeps its rows.
 func (s SessionScanner) DeleteManaged(ctx context.Context, selected []sessions.ManagedSession, trash func(string) error, now time.Time) ([]sessions.DeleteResult, error) {
 	refuse := func(err error) ([]sessions.DeleteResult, error) {
 		results := make([]sessions.DeleteResult, len(selected))
@@ -196,10 +206,19 @@ func (s SessionScanner) DeleteManaged(ctx context.Context, selected []sessions.M
 	if err := ctx.Err(); err != nil {
 		return refuse(err)
 	}
-	roots := s.sessionRoots()
+	var roots []sessionRoot
+	var trusted []string
+	for _, root := range s.sessionRoots() {
+		if !root.external() {
+			roots, trusted = append(roots, root), append(trusted, root.path)
+		}
+	}
 	ids := map[string]bool{}
 	touched := map[string]bool{}
 	for _, session := range selected {
+		if s.SessionClientOf(session.Root) == SessionClientACP {
+			return refuse(ErrSessionExternal)
+		}
 		if !sessionValidSelection(session, roots) {
 			return refuse(ErrSessionSelection)
 		}
@@ -231,7 +250,7 @@ func (s SessionScanner) DeleteManaged(ctx context.Context, selected []sessions.M
 			return refuse(fmt.Errorf("%w: %s", ErrSessionBackup, sessionSafeError(err)))
 		}
 	}
-	results, err := sessions.DeleteManaged(ctx, selected, map[string][]string{sessions.ProviderGemini: s.SessionRoots()}, trash)
+	results, err := sessions.DeleteManaged(ctx, selected, map[string][]string{sessions.ProviderGemini: trusted}, trash)
 	removed := map[string]bool{}
 	for _, result := range results {
 		if result.Err == nil && result.Removed == result.Total {

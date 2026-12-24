@@ -157,6 +157,17 @@ func (s *settingsSessions) filtered() []sessions.ManagedSession {
 	return result
 }
 
+// deletableSessions leaves out the sessions another program owns.
+func deletableSessions(list []sessions.ManagedSession) []sessions.ManagedSession {
+	result := make([]sessions.ManagedSession, 0, len(list))
+	for _, item := range list {
+		if !item.ReadOnly {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
 func (s *settingsSessions) clearSelection() {
 	s.selected = map[string]bool{}
 	s.confirm, s.confirmKey = false, ""

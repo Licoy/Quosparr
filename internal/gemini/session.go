@@ -86,7 +86,7 @@ type SessionItem struct {
 	ProjectName  string
 	CWD          *string
 	Model        *string
-	Client       string // SessionClientApp or SessionClientCLI
+	Client       string // SessionClientApp, SessionClientCLI or SessionClientACP
 	UpdatedAt    time.Time
 	MessageCount int64 // conversation steps
 	Totals       SessionUsageTotals
@@ -126,8 +126,8 @@ type SessionScanner struct {
 	Cache *SessionCache
 	// PricingSnapshot is captured once for each complete scan.
 	PricingSnapshot func() pricing.Snapshot
-	// ClientRunning reports whether the client owning a data root (one of
-	// SessionRoots) is running. DeleteManaged refuses to touch a root unless
+	// ClientRunning reports whether the client owning a data root (the App's
+	// or the CLI's) is running. DeleteManaged refuses to touch a root unless
 	// it reports false; nil refuses every deletion.
 	ClientRunning func(root string) bool
 	// BackupDir receives a copy of each summaries database DeleteManaged

@@ -299,3 +299,34 @@ func TestExportSettingsSessionsReview(t *testing.T) {
 	}
 	exportReviewPNG(t, tt, filepath.Join(dir, "sessions-detail-zh-Hans.png"))
 }
+
+func TestReadOnlySessionsAreNotOfferedForDeletion(t *testing.T) {
+	actions := SessionActions{Delete: func(context.Context, []sessions.ManagedSession) ([]sessions.DeleteResult, error) {
+		return nil, nil
+	}}
+	u, tt, _ := settingsSessionsView(t, actions)
+	s := u.sessions
+	s.items[0].Provider, s.items[0].ReadOnly = sessions.ProviderGemini, true
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		el, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%q missing; texts %q", label, tt.Texts())
+		}
+		tt.ClickAt(el.X+el.W/2, el.Y+el.H/2)
+		tt.Frame()
+	}
+	click(tx(u.L(), xSessionsSelectOne, s.items[0].Title))
+	if len(s.selected) != 0 {
+		t.Fatalf("read-only session selected: %v", s.selected)
+	}
+	click(tx(u.L(), xSessionsSelectFiltered, 1))
+	if got := s.selectedItems(); len(got) != 1 || got[0].ID != "old" {
+		t.Fatalf("selected = %+v", got)
+	}
+	click(tx(u.L(), xSessionsClearSelection))
+	if len(s.selected) != 0 {
+		t.Fatalf("selection kept: %v", s.selected)
+	}
+}

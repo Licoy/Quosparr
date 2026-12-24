@@ -34,8 +34,13 @@ type sessionRoot struct {
 	client string
 }
 
-// SessionRoots are the data roots the scanner reads and DeleteManaged trusts:
-// the desktop App's and the CLI's.
+// external reports a root of an ACP client: another program owns it and may
+// be using it unseen, so its conversations are only read.
+func (r sessionRoot) external() bool { return r.client == SessionClientACP }
+
+// SessionRoots are the data roots the scanner reads: the desktop App's, the
+// CLI's and those of the ACP clients found. DeleteManaged trusts only the
+// first two.
 func (s SessionScanner) SessionRoots() []string {
 	roots := s.sessionRoots()
 	out := make([]string, len(roots))
@@ -46,7 +51,8 @@ func (s SessionScanner) SessionRoots() []string {
 }
 
 // SessionClientOf names the client owning one of SessionRoots
-// (SessionClientApp or SessionClientCLI), "" for any other path.
+// (SessionClientApp, SessionClientCLI or SessionClientACP), "" for any other
+// path.
 func (s SessionScanner) SessionClientOf(root string) string {
 	for _, r := range s.sessionRoots() {
 		if filepath.Clean(root) == r.path {

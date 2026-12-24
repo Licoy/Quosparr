@@ -41,6 +41,9 @@ type ManagedSession struct {
 	Files    []ManagedFile
 	Archived bool
 	Problem  string
+	// ReadOnly marks a session another program owns: it is listed and
+	// counted, but never offered for deletion.
+	ReadOnly bool
 }
 
 type ManagedMessage struct {

@@ -186,3 +186,45 @@ func TestSessionDeleteRejectsForeignSelection(t *testing.T) {
 		t.Fatal("row removed although the files stayed")
 	}
 }
+
+func TestSessionDeleteLeavesACPClientsAlone(t *testing.T) {
+	h, scanner := sessionManagedFixture(t)
+	acp := filepath.Join(h.home, "antigravity-acp")
+	sessionWriteConversation(t, acp, "conv-x", sessionAppConversation(), false)
+	// The ACP client's index also lists an App conversation.
+	summaries := sessionWriteSummaries(t, acp,
+		sessionTestSummary{id: "conv-x", title: "External", modified: "2026-11-12 09:00:00+00:00"},
+		sessionTestSummary{id: "conv-a", title: "Alpha", modified: "2026-11-11 09:00:10+00:00"},
+	)
+	before, err := os.ReadFile(summaries)
+	sessionMust(t, err)
+	scanner.ClientRunning = func(root string) bool {
+		if root == acp {
+			t.Error("asked whether an ACP client runs")
+		}
+		return false
+	}
+	list, err := scanner.ListManaged(context.Background())
+	sessionMust(t, err)
+	external, app := sessionFind(t, list, "conv-x"), sessionFind(t, list, "conv-a")
+	if !external.ReadOnly || external.Totals.TotalTokens != 3650 || app.ReadOnly {
+		t.Fatalf("external = %+v, app read-only = %t", external, app.ReadOnly)
+	}
+	trash, trashDir := sessionTrashInto(t)
+	results, err := scanner.DeleteManaged(context.Background(), []sessions.ManagedSession{app, external}, trash, time.Now())
+	if !errors.Is(err, ErrSessionExternal) || len(results) != 2 {
+		t.Fatalf("mixed delete = %+v, %v", results, err)
+	}
+	if moved, _ := os.ReadDir(trashDir); len(moved) != 0 {
+		t.Fatalf("files moved while refused: %v", moved)
+	}
+	results, err = scanner.DeleteManaged(context.Background(), []sessions.ManagedSession{app}, trash, time.Now())
+	if err != nil || len(results) != 1 || results[0].Removed != results[0].Total {
+		t.Fatalf("app delete = %+v, %v", results, err)
+	}
+	after, err := os.ReadFile(summaries)
+	sessionMust(t, err)
+	if string(after) != string(before) {
+		t.Fatal("the ACP client's index was edited")
+	}
+}

@@ -66,6 +66,8 @@ func geminiSessionRefusal(l l10n.Localizer, err error) (string, bool) {
 		return tx(l, xSessionsGeminiBackup), true
 	case errors.Is(err, gemini.ErrSessionSelection):
 		return tx(l, xSessionsGeminiSelection), true
+	case errors.Is(err, gemini.ErrSessionExternal):
+		return tx(l, xSessionsGeminiExternal), true
 	}
 	return "", false
 }
