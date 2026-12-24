@@ -12,6 +12,7 @@ import (
 	"github.com/licoy/quosparr/internal/pricing"
 	"github.com/licoy/quosparr/internal/sessions"
 	"github.com/licoy/quosparr/internal/usage"
+	"github.com/licoy/quosparr/internal/usage/decimal"
 )
 
 var sessionT0 = time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
@@ -255,5 +256,64 @@ func TestSessionWorkspaceDrivePath(t *testing.T) {
 	}
 	if got := sessionWorkspace(`["file:///C:/Users/a%20b"]`); got != want {
 		t.Fatalf("workspace = %q, want %q", got, want)
+	}
+}
+
+func TestSessionScanDiscoversT3ACPRootsAndHeliumPricing(t *testing.T) {
+	userHome := t.TempDir()
+	geminiHome := filepath.Join(userHome, ".gemini")
+	acpRoot := filepath.Join(userHome, ".t3", "userdata", "providers", "antigravity", "hash-1", "antigravity-acp")
+
+	conv := sessionTestConversation{
+		steps: []sessionTestStep{
+			{kind: 14, at: sessionT0},
+			{kind: 15, at: sessionT0.Add(3 * time.Second), usage: &sessionTestUsage{input: 100_000, cacheRead: 900_000, response: 10_000}},
+		},
+		gens: []sessionTestGen{
+			{model: "gemini-4-helium", lastStep: 0, usage: &sessionTestUsage{input: 100_000, cacheRead: 900_000, response: 10_000}, ttft: time.Second, stream: 2 * time.Second},
+		},
+	}
+	sessionWriteConversation(t, acpRoot, "acp-conv-1", conv, false)
+	sessionWriteSummaries(t, acpRoot, sessionTestSummary{id: "acp-conv-1", title: "ACP Task", workspace: "/work/acp", steps: 2, modified: "2026-11-10 10:00:05+00:00"})
+
+	d := func(s string) *decimal.Decimal { v := decimal.MustParse(s); return &v }
+	snap, err := pricing.NewSnapshot([]pricing.Model{
+		{ProviderID: "google", ID: "gemini-helium", Rate: pricing.Rate{
+			Input: d("1.5"), Output: d("7.5"), CacheRead: d("0.075"),
+		}},
+	})
+	sessionMust(t, err)
+
+	scanner := SessionScanner{
+		GeminiHome:      geminiHome,
+		Home:            userHome,
+		Location:        time.UTC,
+		PricingSnapshot: func() pricing.Snapshot { return snap },
+	}
+	if got := scanner.SessionClientOf(acpRoot); got != SessionClientACP {
+		t.Fatalf("SessionClientOf(acpRoot) = %q, want %q", got, SessionClientACP)
+	}
+
+	win := usage.Window{Start: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), End: time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)}
+	summary, err := scanner.Scan(context.Background(), SessionScanOptions{RecentLimit: 5, SessionLimit: 10, CostWindow: win, Now: sessionT0.Add(time.Hour)})
+	sessionMust(t, err)
+	// Cost = (100k*1.5 + 900k*0.075 + 10k*7.5)/1e6 = (150000 + 67500 + 75000)/1e6 = 0.2925
+	if summary.Totals.EstimatedUSD == nil || summary.Totals.EstimatedUSD.String() != "0.2925" {
+		t.Fatalf("ACP EstimatedUSD = %v, want 0.2925 (totals=%+v)", summary.Totals.EstimatedUSD, summary.Totals)
+	}
+	if len(summary.CostSummary.ClientRows) != 1 || summary.CostSummary.ClientRows[0].Name != SessionClientACP {
+		t.Fatalf("ClientRows = %+v", summary.CostSummary.ClientRows)
+	}
+
+	cache, err := scanner.ScanCache(context.Background(), win, sessionT0.Add(time.Hour))
+	sessionMust(t, err)
+	if cache.Totals.InputTokens != 1_000_000 || cache.Totals.CachedInputTokens != 900_000 {
+		t.Fatalf("ACP cache totals = %+v", cache.Totals)
+	}
+
+	sp, err := scanner.ScanSpeed(context.Background(), sessionT0.Add(time.Hour))
+	sessionMust(t, err)
+	if len(sp) != 1 || sp[0].ID != "acp-conv-1" || len(sp[0].Samples) != 1 {
+		t.Fatalf("ACP speed = %+v", sp)
 	}
 }

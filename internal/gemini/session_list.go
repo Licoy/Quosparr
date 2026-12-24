@@ -17,10 +17,11 @@ import (
 	"github.com/licoy/quosparr/internal/sessions"
 )
 
-// Client names of the two Antigravity data roots under GeminiHome.
+// Client names of the Antigravity data roots.
 const (
 	SessionClientApp = "Antigravity"     // <GeminiHome>/antigravity
 	SessionClientCLI = "Antigravity CLI" // <GeminiHome>/antigravity-cli
+	SessionClientACP = "Antigravity ACP" // <GeminiHome>/antigravity-acp or T3 Code antigravity-acp
 )
 
 const (
@@ -56,14 +57,44 @@ func (s SessionScanner) SessionClientOf(root string) string {
 }
 
 func (s SessionScanner) sessionRoots() []sessionRoot {
-	if strings.TrimSpace(s.GeminiHome) == "" {
-		return nil
+	var roots []sessionRoot
+	seen := map[string]bool{}
+	add := func(path, client string) {
+		clean := filepath.Clean(path)
+		if clean == "" || seen[clean] {
+			return
+		}
+		seen[clean] = true
+		roots = append(roots, sessionRoot{path: clean, client: client})
 	}
-	home := filepath.Clean(s.GeminiHome)
-	return []sessionRoot{
-		{path: filepath.Join(home, "antigravity"), client: SessionClientApp},
-		{path: filepath.Join(home, "antigravity-cli"), client: SessionClientCLI},
+	if geminiHome := strings.TrimSpace(s.GeminiHome); geminiHome != "" {
+		home := filepath.Clean(geminiHome)
+		add(filepath.Join(home, "antigravity"), SessionClientApp)
+		add(filepath.Join(home, "antigravity-cli"), SessionClientCLI)
+		acp := filepath.Join(home, "antigravity-acp")
+		if info, err := os.Stat(acp); err == nil && info.IsDir() {
+			add(acp, SessionClientACP)
+		}
 	}
+	if userHome := strings.TrimSpace(s.Home); userHome != "" {
+		base := filepath.Join(filepath.Clean(userHome), ".t3", "userdata", "providers", "antigravity")
+		if entries, err := os.ReadDir(base); err == nil {
+			names := make([]string, 0, len(entries))
+			for _, e := range entries {
+				if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+					names = append(names, e.Name())
+				}
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				acp := filepath.Join(base, name, "antigravity-acp")
+				if info, err := os.Stat(acp); err == nil && info.IsDir() {
+					add(acp, SessionClientACP)
+				}
+			}
+		}
+	}
+	return roots
 }
 
 // sessionSummary is one conversation_summaries row. Every client keeps one
