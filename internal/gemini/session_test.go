@@ -369,3 +369,23 @@ func TestSessionACPRoots(t *testing.T) {
 		t.Fatalf("linked ACP root: %d sessions, %d unreadable", count, unreadable)
 	}
 }
+
+func TestSessionLookupCatalogNames(t *testing.T) {
+	var models []pricing.Model
+	for _, id := range []string{"gemini-helium", "gemini-flash-latest", "gemini-3.8-pro", "gemini-4-neon"} {
+		models = append(models, pricing.Model{ProviderID: "google", ID: id, Rate: pricing.Rate{Input: sessionDec("1")}})
+	}
+	snapshot, err := pricing.NewSnapshot(models)
+	sessionMust(t, err)
+	for model, want := range map[string]string{
+		"gemini-4-helium": "gemini-helium", "Gemini-4-Helium-High": "gemini-helium",
+		"gemini-3-8-pro-max": "gemini-3.8-pro", "gemini-4-neon-xhigh": "gemini-4-neon",
+		// Another model's price must not stand in for an unknown one's.
+		"gemini-4-flash-latest": "", "gemini-4-argon": "",
+	} {
+		got, ok := sessionLookup(snapshot, "google", model)
+		if ok != (want != "") || got.ID != want {
+			t.Errorf("%s = %q %t, want %q", model, got.ID, ok, want)
+		}
+	}
+}

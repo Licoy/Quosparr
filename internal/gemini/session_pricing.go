@@ -15,6 +15,11 @@ var sessionPriceProviders = []string{"google", "anthropic"}
 
 var sessionModelSuffixes = []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-thinking"}
 
+// sessionModelAliases maps a recorded model to its catalog ID where the two
+// differ beyond suffix and separator. Each is listed by name: a general rule
+// could give an unknown model another one's price.
+var sessionModelAliases = map[string]string{"gemini-4-helium": "gemini-helium"}
+
 // sessionPriceProvider is the snapshot provider of a model: Anthropic for
 // Claude models, Google for everything else.
 func sessionPriceProvider(rec sessionRecord) string {
@@ -35,6 +40,9 @@ func sessionLookup(snapshot pricing.Snapshot, provider, model string) (pricing.M
 	return pricing.Model{}, false
 }
 
+// sessionModelCandidates are the catalog IDs to try for a recorded model, the
+// exact one first: without its reasoning suffix, with "." and "-" swapped
+// between digits, then its alias.
 func sessionModelCandidates(model string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -58,9 +66,7 @@ func sessionModelCandidates(model string) []string {
 	for _, base := range []string{lower, stripped} {
 		add(swapModelDigitSep(base, '.', '-'))
 		add(swapModelDigitSep(base, '-', '.'))
-		if rest, ok := strings.CutPrefix(base, "gemini-4-"); ok && rest != "" {
-			add("gemini-" + rest)
-		}
+		add(sessionModelAliases[base])
 	}
 	return out
 }
