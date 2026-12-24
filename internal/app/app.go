@@ -243,12 +243,7 @@ func (a *App) readyWithTray(create func() error) error {
 // createTray adds the tray icon. On Linux without AppIndicator the app has
 // no entry point at all, so it says so and quits instead of idling invisibly.
 func (a *App) createTray() error {
-	icon, template := trayIcon()
-	tray, err := mygo.NewTray(mygo.TrayOptions{
-		Icon:           icon,
-		IconIsTemplate: template,
-		ToolTip:        "Quosparr",
-	})
+	tray, err := mygo.NewTray(trayOptions())
 	if err != nil {
 		return trayStartupError(a.L(), err)
 	}
@@ -265,6 +260,32 @@ func (a *App) createTray() error {
 	})
 	return nil
 }
+
+// trayID names the icon across launches, so macOS puts it back where the
+// user dragged it; changing it loses that place. Windows keeps the user's
+// choice to show the only icon without a name, and would forget it once if
+// the icon were given one.
+func trayID(goos string) string {
+	if goos == "darwin" {
+		return "quosparr"
+	}
+	return ""
+}
+
+func trayOptions() mygo.TrayOptions {
+	icon, template := trayIcon()
+	return mygo.TrayOptions{
+		ID:             trayID(runtime.GOOS),
+		Icon:           icon,
+		IconIsTemplate: template,
+		ToolTip:        "Quosparr",
+	}
+}
+
+// destroysTrayOnQuit reports whether quitting removes the icon itself. On
+// macOS removing a status item also deletes its saved place in the menu bar,
+// so there the icon goes with the process instead.
+func destroysTrayOnQuit(goos string) bool { return goos != "darwin" }
 
 func (a *App) wireTray() {
 	if runtime.GOOS == "linux" {
@@ -560,7 +581,7 @@ func (a *App) shutdown() {
 	if a.stopBackground != nil {
 		a.stopBackground()
 	}
-	if a.tray != nil {
+	if a.tray != nil && destroysTrayOnQuit(runtime.GOOS) {
 		a.tray.Destroy()
 	}
 }
