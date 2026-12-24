@@ -110,12 +110,16 @@ type SessionUsageSummary struct {
 }
 
 // SessionScanner reads the conversations of the Antigravity desktop App
-// (<GeminiHome>/antigravity) and CLI (<GeminiHome>/antigravity-cli): each
-// conversations/<id>.db and the conversation_summaries.db beside it. The
+// (<GeminiHome>/antigravity), CLI (<GeminiHome>/antigravity-cli), and ACP
+// clients (<GeminiHome>/antigravity-acp and T3 Code userdata roots under Home):
+// each conversations/<id>.db and the conversation_summaries.db beside it. The
 // databases are read from private copies, never opened in place.
 type SessionScanner struct {
 	// GeminiHome is the Antigravity data directory (normally ~/.gemini).
 	GeminiHome string
+	// Home is the user home directory used to discover external Antigravity ACP
+	// roots such as ~/.t3/userdata/providers/antigravity/*/antigravity-acp.
+	Home string
 	// Location decides the calendar days; nil means time.Local.
 	Location *time.Location
 	// Cache reuses the parse of unchanged databases.

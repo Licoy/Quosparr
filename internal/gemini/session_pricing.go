@@ -13,7 +13,7 @@ const SessionPricingVersion = "gemini-snapshot"
 
 var sessionPriceProviders = []string{"google", "anthropic"}
 
-var sessionModelSuffixes = []string{"-high", "-medium", "-low", "-minimal", "-thinking"}
+var sessionModelSuffixes = []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-thinking"}
 
 // sessionPriceProvider is the snapshot provider of a model: Anthropic for
 // Claude models, Google for everything else.
@@ -26,19 +26,58 @@ func sessionPriceProvider(rec sessionRecord) string {
 }
 
 func sessionLookup(snapshot pricing.Snapshot, provider, model string) (pricing.Model, bool) {
-	candidates := []string{model, strings.ToLower(model)}
-	lower := strings.ToLower(model)
-	for _, suffix := range sessionModelSuffixes {
-		if trimmed, ok := strings.CutSuffix(lower, suffix); ok && trimmed != "" {
-			candidates = append(candidates, trimmed)
-		}
-	}
+	candidates := sessionModelCandidates(model)
 	for _, candidate := range candidates {
 		if m, ok := snapshot.Lookup(provider, candidate); ok {
 			return m, true
 		}
 	}
 	return pricing.Model{}, false
+}
+
+func sessionModelCandidates(model string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(c string) {
+		if c != "" && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	lower := strings.ToLower(strings.TrimSpace(model))
+	add(model)
+	add(lower)
+	stripped := lower
+	for _, suffix := range sessionModelSuffixes {
+		if trimmed, ok := strings.CutSuffix(lower, suffix); ok && trimmed != "" {
+			stripped = trimmed
+			add(trimmed)
+			break
+		}
+	}
+	for _, base := range []string{lower, stripped} {
+		add(swapModelDigitSep(base, '.', '-'))
+		add(swapModelDigitSep(base, '-', '.'))
+		if rest, ok := strings.CutPrefix(base, "gemini-4-"); ok && rest != "" {
+			add("gemini-" + rest)
+		}
+	}
+	return out
+}
+
+func swapModelDigitSep(s string, from, to byte) string {
+	b := []byte(s)
+	changed := false
+	for i := 1; i+1 < len(b); i++ {
+		if b[i] == from && b[i-1] >= '0' && b[i-1] <= '9' && b[i+1] >= '0' && b[i+1] <= '9' {
+			b[i] = to
+			changed = true
+		}
+	}
+	if !changed {
+		return ""
+	}
+	return string(b)
 }
 
 // sessionCost prices one call with one complete rate group. Uncached input,

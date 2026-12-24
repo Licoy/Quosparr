@@ -29,6 +29,7 @@ const (
 // serializes its own read-modify-write cycles.
 type Store struct {
 	root       string
+	home       string
 	geminiHome string
 	Official   *OfficialCredentials
 	mu         sync.Mutex
@@ -40,7 +41,7 @@ type Store struct {
 // ~/.gemini is the Antigravity data directory.
 func NewStore(runwayHome, home string) *Store {
 	return &Store{
-		root: filepath.Join(runwayHome, storeDirName), geminiHome: filepath.Join(home, officialDirName),
+		root: filepath.Join(runwayHome, storeDirName), home: home, geminiHome: filepath.Join(home, officialDirName),
 		Official: DefaultOfficialCredentials(home),
 	}
 }
@@ -61,6 +62,9 @@ func DefaultStore() (*Store, error) {
 
 // Root is the library directory.
 func (s *Store) Root() string { return s.root }
+
+// HomeDir is the user home directory passed to NewStore, "" for NewStoreAt.
+func (s *Store) HomeDir() string { return s.home }
 
 // GeminiHome is the Antigravity data directory (~/.gemini), "" for a Store
 // made by NewStoreAt.

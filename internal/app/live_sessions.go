@@ -137,7 +137,8 @@ func (rt *liveApp) deleteGeminiSessions(ctx context.Context, selected []sessions
 
 // geminiClientRunning checks the processes once per deletion: the App owns
 // ~/.gemini/antigravity and agy ~/.gemini/antigravity-cli. A failed check,
-// or a root of neither, counts as running so nothing is touched.
+// or a root of another client (such as an external Antigravity ACP host),
+// counts as running so nothing is touched.
 func geminiClientRunning(ctx context.Context, scanner gemini.SessionScanner) func(root string) bool {
 	var once sync.Once
 	var running map[string]bool
@@ -145,7 +146,10 @@ func geminiClientRunning(ctx context.Context, scanner gemini.SessionScanner) fun
 	return func(root string) bool {
 		once.Do(func() { running, err = geminiRunningClients(ctx) })
 		client := scanner.SessionClientOf(root)
-		return err != nil || client == "" || running[client]
+		if client != gemini.SessionClientApp && client != gemini.SessionClientCLI {
+			return true
+		}
+		return err != nil || running[client]
 	}
 }
 
