@@ -352,10 +352,15 @@ func TestSessionACPRoots(t *testing.T) {
 		sessionMust(t, err)
 		return summary.SessionCount, summary.Unreadable
 	}
-	// A conversations path that is no folder cannot be listed.
+	// A conversations path that is no folder cannot be listed. Windows
+	// reports it as missing, like a client without conversations.
+	wantUnreadable := 1
+	if runtime.GOOS == "windows" {
+		wantUnreadable = 0
+	}
 	broken := profile(filepath.Join(userHome, ".t3"), "p3")
 	sessionWriteFile(t, filepath.Join(broken, "conversations"))
-	if count, unreadable := total(); count != 3 || unreadable != 1 {
+	if count, unreadable := total(); count != 3 || unreadable != wantUnreadable {
 		t.Fatalf("broken ACP root: %d sessions, %d unreadable", count, unreadable)
 	}
 	sessionMust(t, os.RemoveAll(filepath.Dir(broken)))
