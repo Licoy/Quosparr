@@ -41,7 +41,7 @@ Quosparr は macOS、Windows、Linux 向けのネイティブなメニューバ�
 
 - Google Antigravity が返すクォータの残量とリセット時刻、および取得できる場合はサブスクリプションのティアを表示します。「設定 › プロバイダーアカウント › Gemini」の自動取得は、全体の更新間隔に従って現在のアカウントを更新します。手動更新はその間隔を待たずに実行できます。公式の `agy` CLI がインストールされている場合はログイン中のアカウントのみ更新され、一括更新でも他のアカウントは前回の値を保持します。CLI がない場合は、資格情報を使った直接取得を明示的に有効にすると、管理対象のアカウントを個別または一括で更新できます。この機能を使うと Google がアカウントにフラグを付ける場合があります。
 - ブラウザでの Google ログイン、現在のログインの取り込み、資格情報 JSON の貼り付け、アカウントファイルの取り込みに対応します。現在のログインは自動で追加され、別名、並べ替え、書き出しも行えます。ブラウザでログインするとアカウントがライブラリに追加され、ライブラリが空で Antigravity に未ログインの場合に限り、現在のアカウントに設定されます。切り替えを確認すると Antigravity のログインが更新されます。macOS では実行中の Antigravity デスクトップ App を切り替え時に再起動でき、Windows と Linux の App や実行中の `agy` は自分で起動し直す必要があります。
-- App と `agy` のローカルセッションから token 使用量、API 換算コスト、ヒートマップ、最近のセッション、速度分析を表示します。コストは models.dev の価格で見積もり、Gemini モデルは Google、Antigravity 内の Claude モデルは Anthropic の価格を使います。内蔵の価格表はないため、価格カタログの同期後にコストが表示され、未知のモデルに正確な費用は出しません。
+- App、`agy`、T3 Code などの ACP クライアントのローカルセッションから token 使用量、API 換算コスト、ヒートマップ、最近のセッション、速度分析を表示します。コストは models.dev の価格で見積もり、Gemini モデルは Google、Antigravity 内の Claude モデルは Anthropic の価格を使います。内蔵の価格表はないため、価格カタログの同期後にコストが表示され、未知のモデルに正確な費用は出しません。
 
 **Grok**
 
@@ -174,7 +174,7 @@ Linux には GTK3、AppIndicator、トレイに対応したデスクトップ、
 - **Claude のサブスクリプション使用量**: 文書化されていない OAuth usage エンドポイントで、現在の Claude サブスクリプションだけを表します。公式の課金 API とは書きません。ブラウザの Cookie や Console の API 請求は読みません、Desktop プロファイルは上記の独立した明示確認付き機能でのみ管理します。
 - **Claude の API 換算コスト**: Claude Code のローカルセッションログと価格表 `anthropic-builtin-2026-10-14` で計算します。同じ応答はメッセージ ID で一度だけ数えます。キャッシュ書き込みは 5 分と 1 時間に分け、Fast 料金は別です。未知のモデルに正確な費用は出しません。日界はローカルタイムゾーンです。
 - **Gemini のクォータ**: 自動取得は既定でオンです。Quosparr は、インストール済みの `agy` CLI が現在の Antigravity アカウントに返す JSON の使用量データから、得られた項目を表示します。クォータを取得できない場合は前回の値を保持します。直接取得は既定でオフで、CLI がなく明示的に有効にした場合のみ使えます。文書化されていない Cloud Code エンドポイント（`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`）で `loadCodeAssist` と `retrieveUserQuotaSummary` を呼び出し、Google OAuth（`oauth2.googleapis.com`）でトークンを更新します。直接取得はアカウントのオンボーディングを行いません。
-- **Gemini の API 換算コスト**: App（`~/.gemini/antigravity`）と `agy`（`~/.gemini/antigravity-cli`）のローカル会話データベースから token 使用量を読み、常に非公開の一時コピーを使います。同期済みの models.dev カタログだけで計算し（Gemini モデルは Google、Claude モデルは Anthropic の価格）、Anthropic のキャッシュ書き込みと未知のモデルに正確な費用は出しません。暗号化された会話は読み取り不可として数えます。
+- **Gemini の API 換算コスト**: App（`~/.gemini/antigravity`）、`agy`（`~/.gemini/antigravity-cli`）、ACP クライアント（`~/.gemini/antigravity-acp` と、`~/.t3` または `$T3CODE_HOME` の T3 Code データ）のローカル会話データベースから token 使用量を読み、常に非公開の一時コピーを使います。同期済みの models.dev カタログだけで計算し（Gemini モデルは Google、Claude モデルは Anthropic の価格）、Anthropic のキャッシュ書き込みと未知のモデルに正確な費用は出しません。暗号化された会話は読み取り不可として数えます。
 - **Grok のクォータ**: 公式 CLI の chat-proxy `/v1/billing?format=credits` エンドポイントのみを使います。ブラウザの Cookie は使わず、ローカルログからクォータを推測せず、API 課金も混ぜません。
 - **Grok の API 換算コスト**: ローカルの `turn_completed` 使用量を `xai-builtin-2026-09-27` で計算し、入力、キャッシュ、出力、長いコンテキストの料金を区別します。`costUsdTicks` はサブスクリプションの会計値であり、API 換算コストには使いません。
 - **Codex リセット更新**: 公開フィード [didcodexreset.com/api/status.json](https://didcodexreset.com/api/status.json) から取得します。非公式で参考情報にすぎず、遅れることがあります。

@@ -246,6 +246,7 @@ func newRuntime(opts BackgroundOptions) *liveApp {
 	// The first refresh follows the official login; startup reads no keychain.
 	gmod := newGeminiModule(home, opts.Version)
 	gbridge := newGeminiBridge(gmod, home, prefs, langs)
+	gbridge.t3Home = os.Getenv("T3CODE_HOME")
 	gbridge.reload(false)
 	reset := newResetBridge(opts.Settings, prefs, langs)
 	geminiReset := newGeminiResetBridge(prefs, langs)

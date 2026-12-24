@@ -55,6 +55,7 @@ type geminiBridge struct {
 	reloadMu          sync.Mutex
 	scanMu            sync.Mutex
 	sessions          gemini.SessionCache
+	t3Home            string // $T3CODE_HOME, set once at startup
 }
 
 func newGeminiBridge(mod *gemini.Module, home string, prefs store.Preferences, langs []string) *geminiBridge {

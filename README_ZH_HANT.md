@@ -41,7 +41,7 @@ Quosparr 是適用於 macOS、Windows、Linux 的原生選單列 / 系統匣應�
 
 - 查看 Google Antigravity 回傳的剩餘額度、重設時間及可用的訂閱方案。在設定的「服務商帳號 › Gemini」中，自動讀取依全域重新整理間隔更新目前帳號，手動重新整理無須等待自動重新整理間隔。安裝官方 `agy` CLI 後僅更新目前登入帳號，批次重新整理時其他帳號保留上次讀取結果。未安裝 CLI 時，可以主動開啟直接使用憑證更新單一或所有託管帳號，Google 可能標記使用此選項的帳號。
 - 可透過瀏覽器登入 Google、匯入目前登入、貼上憑證 JSON 或匯入帳號檔案。目前登入會自動加入，支援別名、排序與匯出。瀏覽器登入會將帳號加入帳號庫，僅在帳號庫為空且 Antigravity 尚未登入時將其設為目前帳號。確認切換後會更新 Antigravity 登入。macOS 上正在執行的 Antigravity 桌面 App 可在切換時重新啟動，Windows 與 Linux 上的 App 以及正在執行的 `agy` 需自行重新啟動。
-- 從 App 與 `agy` 的本機工作階段統計 token 用量、API 等價成本、熱力圖、最近工作階段與速率分析。成本依 models.dev 價格估算：Gemini 模型用 Google 價格，Antigravity 中的 Claude 模型用 Anthropic 價格；沒有內建價格表，價格目錄同步後才顯示成本，未知模型不給精確費用。
+- 從 App、`agy` 與 T3 Code 等 ACP 用戶端的本機工作階段統計 token 用量、API 等價成本、熱力圖、最近工作階段與速率分析。成本依 models.dev 價格估算：Gemini 模型用 Google 價格，Antigravity 中的 Claude 模型用 Anthropic 價格；沒有內建價格表，價格目錄同步後才顯示成本，未知模型不給精確費用。
 
 **Grok**
 
@@ -174,7 +174,7 @@ Linux 需要 GTK3、AppIndicator、支援系統匣的桌面環境，以及可用
 - **Claude 訂閱用量**：來自未公開的 OAuth usage 端點，只表示目前的 Claude 訂閱，不寫成官方計費介面。不讀取瀏覽器 Cookie 或 Console API 帳單，Desktop 設定檔僅由上述獨立且明確確認的功能管理。
 - **Claude API 等價成本**：依 Claude Code 本機工作階段日誌與價格表 `anthropic-builtin-2026-10-14` 計算。同一則回覆按訊息 ID 只計一次。快取寫入分為 5 分鐘與 1 小時，Fast 檔單獨計價。未知模型不報告精確費用。按日統計使用本地時區。
 - **Gemini 額度**：自動讀取預設開啟。Quosparr 讀取已安裝的 `agy` CLI 為目前 Antigravity 帳號回傳的 JSON 用量資料，並依回傳欄位顯示額度，無法讀取額度時保留上次讀取結果。直接讀取預設關閉，僅在未安裝 CLI 且手動開啟後生效，透過未公開的 Cloud Code 介面（`cloudcode-pa.googleapis.com` / `daily-cloudcode-pa.googleapis.com`）呼叫 `loadCodeAssist` 和 `retrieveUserQuotaSummary`，並經由 Google OAuth（`oauth2.googleapis.com`）更新憑證，額度請求不為帳號執行開通（onboarding）。
-- **Gemini API 等價成本**：從 App（`~/.gemini/antigravity`）與 `agy`（`~/.gemini/antigravity-cli`）的本機工作階段資料庫讀取 token 用量，一律讀取私有暫存副本；只依已同步的 models.dev 目錄計價（Gemini 模型用 Google 價格，Claude 模型用 Anthropic 價格），Anthropic 快取寫入與未知模型不報告精確費用。加密的工作階段計為無法讀取。
+- **Gemini API 等價成本**：從 App（`~/.gemini/antigravity`）、`agy`（`~/.gemini/antigravity-cli`）與 ACP 用戶端（`~/.gemini/antigravity-acp`，以及 `~/.t3` 或 `$T3CODE_HOME` 中的 T3 Code 資料）的本機工作階段資料庫讀取 token 用量，一律讀取私有暫存副本；只依已同步的 models.dev 目錄計價（Gemini 模型用 Google 價格，Claude 模型用 Anthropic 價格），Anthropic 快取寫入與未知模型不報告精確費用。加密的工作階段計為無法讀取。
 - **Grok 額度**：僅使用官方 CLI chat-proxy 的 `/v1/billing?format=credits` 端點。不讀取瀏覽器 Cookie，不從本機日誌推算額度，也不混入 API 帳單。
 - **Grok API 等價成本**：依本機 `turn_completed` 用量與價格表 `xai-builtin-2026-09-27` 計算，區分輸入、快取、輸出及長上下文費率。`costUsdTicks` 屬於訂閱額度記帳，不作為 API 等價成本。
 - **Codex 重設動態**：來自公開來源 [didcodexreset.com/api/status.json](https://didcodexreset.com/api/status.json)。非官方，僅供參考，可能延遲。

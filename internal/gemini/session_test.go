@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -315,5 +316,56 @@ func TestSessionScanDiscoversT3ACPRootsAndHeliumPricing(t *testing.T) {
 	sessionMust(t, err)
 	if len(sp) != 1 || sp[0].ID != "acp-conv-1" || len(sp[0].Samples) != 1 {
 		t.Fatalf("ACP speed = %+v", sp)
+	}
+}
+
+func TestSessionACPRoots(t *testing.T) {
+	h := sessionNewTestHome(t)
+	userHome := filepath.Dir(h.home)
+	sessionWriteConversation(t, h.app, "conv-a", sessionAppConversation(), false)
+	profile := func(t3, name string) string {
+		return filepath.Join(t3, "userdata", "providers", "antigravity", name, "antigravity-acp")
+	}
+	own := filepath.Join(h.home, "antigravity-acp")
+	defaultT3 := profile(filepath.Join(userHome, ".t3"), "p1")
+	customT3 := profile(filepath.Join(userHome, "custom"), "p2")
+	for i, root := range []string{own, defaultT3, customT3} {
+		sessionWriteConversation(t, root, "conv-"+strconv.Itoa(i), sessionAppConversation(), false)
+	}
+	scanner := h.scanner(t)
+	scanner.Home = userHome
+	want := []string{h.app, h.cli, own, defaultT3}
+	for custom, extra := range map[string][]string{
+		"": nil, "relative": nil, filepath.Join(userHome, ".t3"): nil,
+		filepath.Join(userHome, "custom"): {customT3}, " ~/custom ": {customT3},
+	} {
+		scanner.T3Home = custom
+		if got := scanner.SessionRoots(); !slices.Equal(got, append(slices.Clone(want), extra...)) {
+			t.Fatalf("T3Home %q: roots = %v", custom, got)
+		}
+	}
+
+	scanner.T3Home = ""
+	total := func() (int, int) {
+		t.Helper()
+		summary, err := scanner.Scan(context.Background(), DefaultSessionScanOptions(sessionT0.AddDate(0, 0, 5)))
+		sessionMust(t, err)
+		return summary.SessionCount, summary.Unreadable
+	}
+	// A conversations path that is no folder cannot be listed.
+	broken := profile(filepath.Join(userHome, ".t3"), "p3")
+	sessionWriteFile(t, filepath.Join(broken, "conversations"))
+	if count, unreadable := total(); count != 3 || unreadable != 1 {
+		t.Fatalf("broken ACP root: %d sessions, %d unreadable", count, unreadable)
+	}
+	sessionMust(t, os.RemoveAll(filepath.Dir(broken)))
+
+	linked := profile(filepath.Join(userHome, ".t3"), "p4")
+	sessionMust(t, os.MkdirAll(linked, 0o700))
+	if err := os.Symlink(filepath.Join(h.app, "conversations"), filepath.Join(linked, "conversations")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if count, unreadable := total(); count != 3 || unreadable != 0 {
+		t.Fatalf("linked ACP root: %d sessions, %d unreadable", count, unreadable)
 	}
 }

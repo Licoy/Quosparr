@@ -36,7 +36,7 @@ func (g *geminiBridge) sessionScanner() (gemini.SessionScanner, bool) {
 	if g == nil || g.mod == nil || g.mod.Store == nil || g.mod.Store.GeminiHome() == "" {
 		return gemini.SessionScanner{}, false
 	}
-	return gemini.SessionScanner{GeminiHome: g.mod.Store.GeminiHome(), Home: g.mod.Store.HomeDir(), Location: time.Local, Cache: &g.sessions, PricingSnapshot: g.pricingSnapshot}, true
+	return gemini.SessionScanner{GeminiHome: g.mod.Store.GeminiHome(), Home: g.mod.Store.HomeDir(), T3Home: g.t3Home, Location: time.Local, Cache: &g.sessions, PricingSnapshot: g.pricingSnapshot}, true
 }
 
 func (g *geminiBridge) scanLocal(ctx context.Context) error {
