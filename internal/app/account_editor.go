@@ -117,8 +117,7 @@ func accountEditorFields(c *ui.Context, u *settingsUI, f *accountForm) {
 		if f.switchRelay {
 			ui.Text(c, tx(l, xAPIHintCodex)).FontSize(12).TextColor(c.Theme().TextMuted)
 		}
-		ui.Checkbox(c.Key("restart-after-switch"), &f.restartAfterSwitch, l.CodexRuntime("restart")).Disabled(!codexRestartSupported || f.busy)
-		ui.Text(c, l.CodexRuntime("restart_hint")).FontSize(11).TextColor(c.Theme().TextMuted)
+		codexRestartOption(c, l, codexRestartSupported, &f.restartAfterSwitch, f.busy)
 		if f.switchShare {
 			codexShareOption(c, l, &f.shareProjects, f.busy, func() {
 				rt := currentRuntime()
@@ -197,7 +196,7 @@ func (u *settingsUI) submitAccountEdit(f *accountForm, apply apiApply) {
 		case "paste":
 			return pasteAccount(l, kind, paste)
 		case "switch":
-			return rtSwitchCodexResult(l, id, restart)
+			return rtSwitchCodexResult(l, id, restart && codexRestartSupported)
 		case "claude-switch":
 			rt := currentRuntime()
 			if rt == nil {

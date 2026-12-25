@@ -216,7 +216,7 @@ func (a *App) codexSwitchConfirm(c *ui.Context, l l10n.Localizer, anchor ui.Elem
 	share := codexShareOffered(acc) && ac.RestoreDesktop != nil
 	confirmPopover(c, l, anchor, &open, l.Text(l10n.KeyAccountsSwitchConfirmTitle), codexProjectShareNotice(l, l.Textf(l10n.KeyAccountsSwitchConfirmMessage, name), acc.AuthMode == codex.AuthModeAPIKey),
 		l.Text(l10n.KeyAccountsMakeCurrent), func() {
-			restartChoice(c, l, st)
+			codexRestartOption(c, l, codexRestartSupported, &st.restart, st.busy)
 			if share {
 				codexShareOption(c, l, &st.shareProjects, st.busy, func() {
 					open = false
@@ -236,8 +236,14 @@ func (a *App) codexSwitchConfirm(c *ui.Context, l l10n.Localizer, anchor ui.Elem
 	}
 }
 
-func restartChoice(c *ui.Context, l l10n.Localizer, st *accountsState) {
-	ui.Checkbox(c.Key("restart-after-switch"), &st.restart, l.CodexRuntime("restart")).Disabled(!codexRestartSupported)
+// codexRestartOption offers the restart after a switch, or says that the user
+// restarts Codex themselves where the platform does not support it.
+func codexRestartOption(c *ui.Context, l l10n.Localizer, supported bool, restart *bool, busy bool) {
+	if !supported {
+		dimText(c, l.CodexRuntime("restart_unsupported"))
+		return
+	}
+	ui.Checkbox(c.Key("restart-after-switch"), restart, l.CodexRuntime("restart")).Disabled(busy)
 	dimText(c, l.CodexRuntime("restart_hint"))
 }
 
