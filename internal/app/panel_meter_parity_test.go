@@ -18,8 +18,27 @@ func TestPanelParityQuotaShowsProjectionAndLocalizesLiveReset(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() { meterRows(c, l, []runway.Meter{m}, false, false, quotaView{}) })
 	}, 368, 200)
-	if !tt.HasText(l.Text(l10n.KeyProjectedAtReset)+" 75%") || tt.HasText("stale English duration") || !tt.HasText(l.Text(l10n.KeyNextResetIn)) {
+	if !tt.HasText(l.Text(l10n.KeyProjectedAtReset)+" 25%") || tt.HasText("stale English duration") || !tt.HasText(l.Text(l10n.KeyNextResetIn)) {
 		t.Fatalf("quota projection or live localized reset omitted; texts %q", tt.Texts())
+	}
+}
+
+// The projection uses the unit of the row's percentage: 35% used after 119 of
+// 168 hours projects 49% used, which is 51% left and never above the 65% left.
+func TestQuotaProjectionFollowsDisplayMode(t *testing.T) {
+	l := l10n.New(l10n.SimplifiedChinese)
+	now := time.Now()
+	m := runway.NewMeter("weekly", runway.MeterWindow{UsedPercent: 35, WindowMinutes: runway.WeeklyMinutes, ResetsAt: now.Add(49 * time.Hour)}, now, nil, runway.SourceStandard)
+	for mode, want := range map[store.QuotaDisplayMode][2]string{
+		store.QuotaDisplayRemaining: {"65% " + l.Text(l10n.KeyLeft), "51%"},
+		store.QuotaDisplayUsed:      {"35% " + l.Text(l10n.KeyUsed), "49%"},
+	} {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Children(func() { meterRows(c, l, []runway.Meter{m}, false, true, quotaView{mode: mode}) })
+		}, 368, 200)
+		if !tt.HasText(want[0]) || !tt.HasText(l.Text(l10n.KeyProjectedAtReset)+" "+want[1]) {
+			t.Errorf("mode %q: want %q; texts %q", mode, want, tt.Texts())
+		}
 	}
 }
 

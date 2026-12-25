@@ -110,7 +110,7 @@ func TestPanelQuotaCountdownFitsBesideProjection(t *testing.T) {
 	if !ok || r.X+r.W > 384 {
 		t.Fatalf("countdown exceeds panel: %v", r)
 	}
-	if !tt.HasText(projectionText(l, m, now)) {
+	if !tt.HasText(projectionText(l, m, now, store.QuotaDisplayRemaining)) {
 		t.Fatal("projection disappeared")
 	}
 }

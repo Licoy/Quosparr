@@ -140,7 +140,7 @@ func quotaRow(c *ui.Context, l l10n.Localizer, m runway.Meter, now time.Time, co
 			ui.Text(c, pctText).FontSize(fsCallout).FontWeight(600).FontFeatures("tnum").TextColor(healthInk(t, m.Health)).SingleLine().Tooltip(pctTip)
 		})
 		quotaBarMode(c, m, qv.mode)
-		proj := projectionText(l, m, now)
+		proj := projectionText(l, m, now, qv.mode)
 		if proj != "" || m.HasReset() {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 				if proj != "" {
@@ -156,8 +156,9 @@ func quotaRow(c *ui.Context, l l10n.Localizer, m runway.Meter, now time.Time, co
 	})
 }
 
-// projectionText is "Burn rate: exhausts in ..." or "... projected at reset N%".
-func projectionText(l l10n.Localizer, m runway.Meter, now time.Time) string {
+// projectionText is "Burn rate: exhausts in ..." or "... projected at reset N%",
+// where N is the remaining or used share like the percentage of the row.
+func projectionText(l l10n.Localizer, m runway.Meter, now time.Time, mode store.QuotaDisplayMode) string {
 	p := m.Projection
 	if p == nil {
 		return ""
@@ -165,7 +166,8 @@ func projectionText(l l10n.Localizer, m runway.Meter, now time.Time) string {
 	if !p.ExhaustsAt.IsZero() {
 		return l.Text(l10n.KeyBurnRate) + ": " + l.Text(l10n.KeyExhaustsIn) + " " + quotaDuration(l, p.ExhaustsAt.Sub(now))
 	}
-	return l10n.Format("%s: %s %d%%", l.Text(l10n.KeyBurnRate), l.Text(l10n.KeyProjectedAtReset), p.ProjectedUsedPercentAtReset)
+	used := p.ProjectedUsedPercentAtReset
+	return l10n.Format("%s: %s %d%%", l.Text(l10n.KeyBurnRate), l.Text(l10n.KeyProjectedAtReset), meterDisplayPercent(100-used, used, mode))
 }
 
 func resetCountdown(l l10n.Localizer, at, now time.Time) string {
