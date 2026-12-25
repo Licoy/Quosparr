@@ -22,6 +22,8 @@ const (
 	clientModeHeader      = "x-grok-client-mode"
 	clientModeValue       = "headless"
 	userAgentPrefix       = "xai-grok-workspace/"
+
+	versionTimeout = 10 * time.Second
 )
 
 // semanticVersion is the x.y / x.y.z token the CLI prints, with an optional
@@ -80,15 +82,18 @@ var (
 // unreadable answer uses the fallback. Tests inject their own version and
 // do not call this.
 func defaultClientVersion() string {
-	versionOnce.Do(func() { versionText = readGrokVersion() })
+	versionOnce.Do(func() { versionText = readGrokVersion(versionTimeout) })
 	return versionText
 }
 
-func readGrokVersion() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func readGrokVersion(timeout time.Duration) string {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "grok", "--no-auto-update", "--version")
 	platform.HideConsoleWindow(cmd)
+	// The timeout kills only the direct child. An npm shim (cmd.exe on Windows)
+	// leaves a descendant holding stdout, which would block Output forever.
+	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
 		return fallbackClientVersion
