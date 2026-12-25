@@ -489,6 +489,9 @@ func claudeCLIVersion(configDir string) string {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "--version")
 	platform.HideConsoleWindow(cmd)
+	// The timeout kills only the direct child; a descendant of an npm shim can
+	// keep stdout open and would otherwise block startup.
+	cmd.WaitDelay = time.Second
 	cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+configDir)
 	out, err := cmd.Output()
 	if err != nil {
