@@ -24,6 +24,9 @@ const (
 	DefaultFullRefreshTimeout = 120 * time.Second
 	DefaultTickInterval       = time.Second
 	defaultRecentSessions     = 5
+	// defaultJoinLimit is how long an account switch waits for the refreshes
+	// it cancelled before it goes on without them.
+	defaultJoinLimit = 3 * time.Second
 	// visibleSectionTTL is how long a session section stays fresh when the
 	// panel only asks for a non-forced refresh.
 	visibleSectionTTL = 120 * time.Second
@@ -181,6 +184,7 @@ type Service struct {
 	heatID           uint64
 	heatCancel       context.CancelFunc
 	heatDone         chan struct{}
+	joinLimit        time.Duration
 
 	schedule         Schedule
 	widgetSchedule   Schedule
@@ -239,6 +243,7 @@ func New(o Options) *Service {
 		widgetSchedule: NewSchedule(),
 		widgetReqs:     o.WidgetRequirements,
 		progress:       usage.ProgressIdle(),
+		joinLimit:      defaultJoinLimit,
 	}
 	s.lc = s.localizer()
 	s.geminiSchedule.RefreshCompleted(s.now(), s.refreshInterval())

@@ -289,7 +289,7 @@ func (s *Service) Refresh(policy usage.RefreshPolicy) <-chan struct{} {
 
 // RefreshAfterAccountChange reloads the Codex login and its data.
 func (s *Service) RefreshAfterAccountChange() <-chan struct{} {
-	return s.startFull(usage.RefreshForce, false, fullBackground)
+	return s.startFull(usage.RefreshForce, false, fullAccountChange)
 }
 
 type fullRefreshTrigger uint8
@@ -298,6 +298,9 @@ const (
 	fullBackground fullRefreshTrigger = iota
 	fullStartup
 	fullManual
+	// fullAccountChange loads Codex before the other providers, so a slow one
+	// does not hold back the data of the account just selected.
+	fullAccountChange
 )
 
 func closedChan() <-chan struct{} {
@@ -598,85 +601,118 @@ func (s *Service) startFull(policy usage.RefreshPolicy, widgets bool, trigger fu
 
 	ok := s.spawn(func() {
 		defer close(done)
-		var geminiDone chan error
-		if s.opts.Gemini != nil && trigger != fullManual {
-			geminiDone = make(chan error, 1)
-			go func() { geminiDone <- s.refreshGeminiFull(ctx, trigger) }()
-		}
 		s.mu.Lock()
-		showsGrok := s.showsProviderLocked(store.ProviderGrok)
-		showsClaude := s.showsProviderLocked(store.ProviderClaude)
-		wantsGrok := s.quotaWantedLocked(store.ProviderGrok)
-		wantsClaude := s.quotaWantedLocked(store.ProviderClaude)
-		showsGemini := s.showsProviderLocked(store.ProviderGemini)
 		// Local data is the open panel's provider only, or every provider
 		// when this refresh carries a widget write that needs it.
-		widgetLocal := widgets && s.widgetLocalLocked()
 		local := localScope{
 			panel:      s.panelLocalLocked(store.ProviderCodex),
 			widgetCost: widgets && s.widgetReqs.Has(export.RequireCost),
 			widgetHeat: widgets && s.widgetReqs.Has(export.RequireTokenTrend),
 		}
-		grokLocal := widgetLocal || s.panelLocalLocked(store.ProviderGrok)
-		claudeLocal := widgetLocal || s.panelLocalLocked(store.ProviderClaude)
-		geminiLocal := widgetLocal || s.panelLocalLocked(store.ProviderGemini)
 		s.mu.Unlock()
-		report := func(err error, shown bool) {
-			if err != nil && ctx.Err() == nil && shown {
-				s.mu.Lock()
-				s.lastErr = s.errTextLocked(err)
-				s.publishLocked()
-				s.mu.Unlock()
+		if trigger == fullAccountChange {
+			s.refreshNow(ctx, policy, local)
+			s.refreshProvidersUntil(ctx, policy, widgets, trigger)
+		} else {
+			s.refreshProvidersUntil(ctx, policy, widgets, trigger)
+			// An account switch waits for this refresh: start nothing new.
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				s.refreshNow(ctx, policy, local)
 			}
 		}
-		if g := s.opts.Grok; g != nil {
-			if wantsGrok {
-				report(g.Refresh(ctx), showsGrok)
-			}
-			if grokLocal {
-				report(g.RefreshLocal(ctx), showsGrok)
-			}
-		}
-		if c := s.opts.Claude; c != nil {
-			if wantsClaude {
-				report(c.Refresh(ctx, policy == usage.RefreshForce), showsClaude)
-			}
-			if claudeLocal {
-				report(c.RefreshLocal(ctx), showsClaude)
-			}
-		}
-		if g := s.opts.Gemini; g != nil {
-			if geminiDone != nil {
-				report(<-geminiDone, showsGemini)
-			}
-			if geminiLocal {
-				report(g.RefreshLocal(ctx), showsGemini)
-			}
-		}
-		s.refreshNow(ctx, policy, local)
+		s.finishFull(ctx, id)
 		cancel()
-		s.finishFull(id)
 	})
 	if !ok {
 		cancel()
-		s.finishFull(id)
+		s.finishFull(ctx, id)
 		close(done)
 	}
 	return done
 }
 
-// finishFull joins any manual Gemini read added to this refresh, reschedules,
-// writes the widget snapshot when it is due and tells the UI.
-func (s *Service) finishFull(id uint64) {
+// refreshProvidersUntil refreshes the other providers and stops waiting for
+// them when ctx ends. One that ignores ctx finishes on its own, tracked until
+// Close, instead of pinning the refresh and an account switch behind it.
+func (s *Service) refreshProvidersUntil(ctx context.Context, policy usage.RefreshPolicy, widgets bool, trigger fullRefreshTrigger) {
+	if ctx.Err() != nil {
+		return
+	}
+	select {
+	case <-s.run(func() { s.refreshProviders(ctx, policy, widgets, trigger) }):
+	case <-ctx.Done():
+	}
+}
+
+// refreshProviders is the Grok, Claude and Gemini part of a full refresh.
+func (s *Service) refreshProviders(ctx context.Context, policy usage.RefreshPolicy, widgets bool, trigger fullRefreshTrigger) {
+	var geminiDone chan error
+	if s.opts.Gemini != nil && trigger != fullManual {
+		geminiDone = make(chan error, 1)
+		go func() { geminiDone <- s.refreshGeminiFull(ctx, trigger) }()
+	}
 	s.mu.Lock()
+	showsGrok := s.showsProviderLocked(store.ProviderGrok)
+	showsClaude := s.showsProviderLocked(store.ProviderClaude)
+	wantsGrok := s.quotaWantedLocked(store.ProviderGrok)
+	wantsClaude := s.quotaWantedLocked(store.ProviderClaude)
+	showsGemini := s.showsProviderLocked(store.ProviderGemini)
+	widgetLocal := widgets && s.widgetLocalLocked()
+	grokLocal := widgetLocal || s.panelLocalLocked(store.ProviderGrok)
+	claudeLocal := widgetLocal || s.panelLocalLocked(store.ProviderClaude)
+	geminiLocal := widgetLocal || s.panelLocalLocked(store.ProviderGemini)
+	s.mu.Unlock()
+	report := func(err error, shown bool) {
+		// After an account change Codex has already reported its own outcome.
+		if err != nil && ctx.Err() == nil && shown && trigger != fullAccountChange {
+			s.mu.Lock()
+			s.lastErr = s.errTextLocked(err)
+			s.publishLocked()
+			s.mu.Unlock()
+		}
+	}
+	if g := s.opts.Grok; g != nil {
+		if wantsGrok {
+			report(g.Refresh(ctx), showsGrok)
+		}
+		if grokLocal {
+			report(g.RefreshLocal(ctx), showsGrok)
+		}
+	}
+	if c := s.opts.Claude; c != nil {
+		if wantsClaude {
+			report(c.Refresh(ctx, policy == usage.RefreshForce), showsClaude)
+		}
+		if claudeLocal {
+			report(c.RefreshLocal(ctx), showsClaude)
+		}
+	}
+	if g := s.opts.Gemini; g != nil {
+		if geminiDone != nil {
+			report(<-geminiDone, showsGemini)
+		}
+		if geminiLocal {
+			report(g.RefreshLocal(ctx), showsGemini)
+		}
+	}
+}
+
+// finishFull joins any manual Gemini read added to this refresh unless ctx
+// ends first, reschedules, writes the widget snapshot when it is due and tells
+// the UI.
+func (s *Service) finishFull(ctx context.Context, id uint64) {
+	s.mu.Lock()
+	if manual := s.fullGeminiManual; manual != nil {
+		s.mu.Unlock()
+		select {
+		case <-manual:
+		case <-ctx.Done():
+		}
+		s.mu.Lock()
+	}
 	if s.fullID != id {
 		s.mu.Unlock()
 		return
-	}
-	if manual := s.fullGeminiManual; manual != nil {
-		s.mu.Unlock()
-		<-manual
-		s.mu.Lock()
 	}
 	s.allBusy, s.fullCancel, s.fullDone = false, nil, nil
 	s.fullGeminiManual = nil
@@ -703,8 +739,9 @@ func (s *Service) finishFull(id uint64) {
 }
 
 // cancelAccountScoped cancels every account-scoped request and joins full
-// and heatmap work; standalone/detail work may return late and stays tracked
-// until Close, while epochs prevent it from touching the new selection.
+// and heatmap work for at most joinLimit. Work that returns later, like the
+// standalone and detail work, stays tracked until Close, while epochs prevent
+// it from touching the new selection.
 func (s *Service) cancelAccountScoped() {
 	s.mu.Lock()
 	fc, fd := s.fullCancel, s.fullDone
@@ -722,12 +759,55 @@ func (s *Service) cancelAccountScoped() {
 	if hc != nil {
 		hc()
 	}
-	if fd != nil {
-		<-fd
+	limit, stop := context.WithTimeout(context.Background(), s.joinLimit)
+	defer stop()
+	if !joined(limit, fd) {
+		s.abandonFull(fd)
 	}
-	if hd != nil {
-		<-hd
+	if !joined(limit, hd) {
+		s.abandonHeatmap(hd)
 	}
+}
+
+// joined waits for done (nil means nothing runs); false when ctx ends first.
+func joined(ctx context.Context, done <-chan struct{}) bool {
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// abandonFull releases the refresh pipeline from a cancelled full refresh that
+// has not returned, so the next one can start. Its late finishFull is a no-op.
+func (s *Service) abandonFull(done chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fullDone != done {
+		return
+	}
+	s.fullID++
+	s.allBusy, s.fullCancel, s.fullDone = false, nil, nil
+	s.fullGeminiManual = nil
+	s.schedule.RefreshCompleted(s.now(), s.refreshInterval())
+	s.publishLocked()
+}
+
+// abandonHeatmap is abandonFull for a heatmap refresh.
+func (s *Service) abandonHeatmap(done chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.heatDone != done {
+		return
+	}
+	s.heatID++
+	s.heatCancel, s.heatDone = nil, nil
+	delete(s.busy, SectionTokenHeatmap)
+	s.publishLocked()
 }
 
 // localScope is the Codex local data a full refresh owes: everything the
