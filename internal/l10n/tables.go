@@ -552,6 +552,8 @@ const (
 	KeySubscriptionExpired                                 Key = "subscriptionExpired"
 	KeySubscriptionExpires                                 Key = "subscriptionExpires"
 	KeySubscriptionExpiryLocalTime                         Key = "subscriptionExpiryLocalTime"
+	KeySubscriptionSourceOfficial                          Key = "subscriptionSourceOfficial"
+	KeySubscriptionSourceToken                             Key = "subscriptionSourceToken"
 	KeySubscriptionExpiringSoon                            Key = "subscriptionExpiringSoon"
 	KeyStatusAvailable                                     Key = "statusAvailable"
 	KeyStatusError                                         Key = "statusError"
@@ -1253,6 +1255,8 @@ var allKeys = []Key{
 	KeySubscriptionExpired,
 	KeySubscriptionExpires,
 	KeySubscriptionExpiryLocalTime,
+	KeySubscriptionSourceOfficial,
+	KeySubscriptionSourceToken,
 	KeySubscriptionExpiringSoon,
 	KeyStatusAvailable,
 	KeyStatusError,
@@ -1955,6 +1959,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "Expired",
 		KeySubscriptionExpires:                           "Valid until",
 		KeySubscriptionExpiryLocalTime:                   "Local time: %@",
+		KeySubscriptionSourceOfficial:                    "Source: OpenAI subscription data",
+		KeySubscriptionSourceToken:                       "Source: local sign-in token, may be out of date",
 		KeySubscriptionExpiringSoon:                      "Expiring soon",
 		KeyStatusAvailable:                               "available",
 		KeyStatusError:                                   "err",
@@ -2654,6 +2660,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "已到期",
 		KeySubscriptionExpires:                           "订阅有效期至",
 		KeySubscriptionExpiryLocalTime:                   "本地时间：%@",
+		KeySubscriptionSourceOfficial:                    "来源：OpenAI 订阅数据",
+		KeySubscriptionSourceToken:                       "来源：本地登录令牌，可能不是最新",
 		KeySubscriptionExpiringSoon:                      "订阅即将到期",
 		KeyStatusAvailable:                               "可用",
 		KeyStatusError:                                   "错",
@@ -3348,6 +3356,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "已到期",
 		KeySubscriptionExpires:                           "訂閱有效期至",
 		KeySubscriptionExpiryLocalTime:                   "本地時間：%@",
+		KeySubscriptionSourceOfficial:                    "來源：OpenAI 訂閱資料",
+		KeySubscriptionSourceToken:                       "來源：本機登入權杖，可能不是最新",
 		KeySubscriptionExpiringSoon:                      "訂閱即將到期",
 		KeyStatusAvailable:                               "可用",
 		KeyStatusError:                                   "錯",
@@ -4047,6 +4057,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "만료됨",
 		KeySubscriptionExpires:                           "유효 기한",
 		KeySubscriptionExpiryLocalTime:                   "현지 시간: %@",
+		KeySubscriptionSourceOfficial:                    "출처: OpenAI 구독 정보",
+		KeySubscriptionSourceToken:                       "출처: 로컬 로그인 토큰, 최신이 아닐 수 있음",
 		KeySubscriptionExpiringSoon:                      "곧 만료",
 		KeyStatusAvailable:                               "사용 가능",
 		KeyStatusError:                                   "오류",
@@ -4746,6 +4758,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "期限切れ",
 		KeySubscriptionExpires:                           "有効期限",
 		KeySubscriptionExpiryLocalTime:                   "現地時間：%@",
+		KeySubscriptionSourceOfficial:                    "取得元：OpenAI のサブスクリプション情報",
+		KeySubscriptionSourceToken:                       "取得元：ローカルのログイントークン（最新でない場合があります）",
 		KeySubscriptionExpiringSoon:                      "まもなく期限切れ",
 		KeyStatusAvailable:                               "利用可能",
 		KeyStatusError:                                   "エラー",
@@ -5445,6 +5459,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "Истекла",
 		KeySubscriptionExpires:                           "Действует до",
 		KeySubscriptionExpiryLocalTime:                   "Местное время: %@",
+		KeySubscriptionSourceOfficial:                    "Источник: данные OpenAI о подписке",
+		KeySubscriptionSourceToken:                       "Источник: локальный токен входа, данные могли устареть",
 		KeySubscriptionExpiringSoon:                      "Скоро истечёт",
 		KeyStatusAvailable:                               "доступно",
 		KeyStatusError:                                   "ош.",
@@ -6144,6 +6160,8 @@ var tables = map[Language]map[Key]string{
 		KeySubscriptionExpired:                           "Expiré",
 		KeySubscriptionExpires:                           "Valable jusqu’au",
 		KeySubscriptionExpiryLocalTime:                   "Heure locale : %@",
+		KeySubscriptionSourceOfficial:                    "Source : données d’abonnement OpenAI",
+		KeySubscriptionSourceToken:                       "Source : jeton de connexion local, peut ne pas être à jour",
 		KeySubscriptionExpiringSoon:                      "Expire bientôt",
 		KeyStatusAvailable:                               "disponible",
 		KeyStatusError:                                   "err",

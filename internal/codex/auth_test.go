@@ -298,29 +298,19 @@ func TestDisplayFallbacks(t *testing.T) {
 	}
 }
 
-func TestSubscriptionProjection(t *testing.T) {
-	now := parseT(t, "2026-07-19T14:00:00Z")
-	raw := parseT(t, "2026-06-20T11:08:02+00:00")
-	want := parseT(t, "2026-07-20T11:08:02+00:00")
-	tests := []struct {
-		name string
-		raw  time.Time
-		tier Tier
-		want time.Time
-	}{
-		{"stale pro100 advances", raw, TierPro100, want},
-		{"stale pro500 advances", raw, TierPro500, want},
-		{"free keeps the past claim", raw, TierFree, raw},
-		{"future untouched", parseT(t, "2026-08-20T11:08:02+00:00"), TierPro100, parseT(t, "2026-08-20T11:08:02+00:00")},
-		// Swift advances month by month from the previous result, so the
-		// clamp to Feb 28 sticks.
-		{"month end clamps", parseT(t, "2026-01-31T10:00:00Z"), TierPlus, parseT(t, "2026-07-28T10:00:00Z")},
-	}
-	for _, tc := range tests {
-		got := ResolveSubscriptionExpiry(&tc.raw, tc.tier, now)
-		if got == nil || !got.Equal(tc.want) {
-			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+func TestTokenSubscriptionExpiryIsNeverProjected(t *testing.T) {
+	now := parseT(t, "2026-12-28T09:00:00Z")
+	stale, ahead := parseT(t, "2026-10-09T11:08:02Z"), parseT(t, "2027-01-20T11:08:02Z")
+	for _, tier := range []Tier{TierPlus, TierPro100, TierPro500, TierBusiness} {
+		if got := ResolveSubscriptionExpiry(&stale, tier, now); got != nil {
+			t.Errorf("%s: stale claim shown as %v", tier, got)
 		}
+	}
+	if got := ResolveSubscriptionExpiry(&stale, TierFree, now); got == nil || !got.Equal(stale) {
+		t.Errorf("free keeps the past claim: %v", got)
+	}
+	if got := ResolveSubscriptionExpiry(&ahead, TierPlus, now); got == nil || !got.Equal(ahead) {
+		t.Errorf("future claim: %v", got)
 	}
 	if ResolveSubscriptionExpiry(nil, TierPlus, now) != nil {
 		t.Error("nil stays nil")

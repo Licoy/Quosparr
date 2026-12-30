@@ -168,7 +168,7 @@ Linux에는 GTK3, AppIndicator, 트레이를 지원하는 데스크톱, 프록�
 
 ## 데이터 출처
 
-- **Codex 할당량 / reset credits / 공식 사용량**: 로컬 자격 증명을 사용하는 공식 ChatGPT / Codex 백엔드 API. 공식 사용량은 현재 계정에 속하며 지연되거나 수정될 수 있습니다.
+- **Codex 할당량 / reset credits / 구독 만료일 / 공식 사용량**: 로컬 자격 증명을 사용하는 공식 ChatGPT / Codex 백엔드 API. 공식 사용량은 현재 계정에 속하며 지연되거나 수정될 수 있습니다.
 - **주간 할당량 추정**: 비공식이며 주간 사용률과 일별 Credits로 외삽합니다(1000 Credits ≈ $40, 버전 `credits-usd-2026-08-26`). 파생 Credits와 사용률만 `quota-estimate-history.json`에 저장합니다.
 - **Codex API 환산 비용**: 내장 가격표 `openai-builtin-2026-09-27`로 계산한 로컬 세션 로그 기반 비용이며, 지원되는 현재 요금은 models.dev에서 가져오고 검증된 내장 규칙을 유지합니다. 알 수 없는 모델은 정확한 비용으로 보고하지 않습니다.
 - **Claude 구독 사용량**: 문서화되지 않은 OAuth usage 엔드포인트이며, 현재 Claude 구독만 나타냅니다. 공식 결제 API로 쓰지 않습니다. 브라우저 쿠키나 Console API 청구서는 읽지 않습니다. Desktop 프로필은 위의 별도로 명시적 확인을 받은 기능에서만 관리합니다.

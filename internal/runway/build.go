@@ -82,6 +82,9 @@ func (s *Service) accountsViewLocked(now time.Time) AccountsView {
 			plan = s.quota.Plan
 		}
 		v.Display = codex.DisplayForAuth(*s.auth, plan, now)
+		if acc, ok := oauthRow(s.index, *s.auth); ok {
+			v.Display = v.Display.WithSubscription(acc.Subscription, now)
+		}
 	}
 	return v
 }

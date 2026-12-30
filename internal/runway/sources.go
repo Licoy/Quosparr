@@ -68,6 +68,9 @@ type Sources struct {
 	FetchResetCredits  func(ctx context.Context, a codexapi.Auth) (codexapi.ResetCreditsSnapshot, error)
 	FetchDailyUsage    func(ctx context.Context, a codexapi.Auth, startDate, endDate string, w usage.Window, calculatedAt time.Time) (usage.Summary, error)
 	FetchProfileTokens func(ctx context.Context, a codexapi.Auth) (usage.ProfileTokenUsage, error)
+	// FetchSubscriptionExpiry (optional) reads the end of the subscription,
+	// zero when the account has none.
+	FetchSubscriptionExpiry func(ctx context.Context, a codexapi.Auth) (time.Time, error)
 	// ScanCost summarizes the local session logs for the queries.
 	ScanCost func(ctx context.Context, q []usage.Query, calculatedAt time.Time, p usage.RefreshPolicy, progress *usage.ProgressReporter) (map[string]usage.Summary, error)
 
@@ -159,7 +162,10 @@ func NewLiveSources(cfg LiveConfig) Sources {
 		FetchResetCredits:  cfg.Quota.FetchResetCredits,
 		FetchDailyUsage:    l.fetchDaily,
 		FetchProfileTokens: l.fetchProfile,
-		ScanCost:           l.scanCost,
+
+		FetchSubscriptionExpiry: cfg.Quota.FetchSubscriptionExpiry,
+
+		ScanCost: l.scanCost,
 		DryRunSessions: func(context.Context) (sessions.Report, error) {
 			return sessions.Repairer{CodexHome: cfg.CodexHome}.DryRun()
 		},

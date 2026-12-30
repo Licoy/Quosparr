@@ -857,6 +857,9 @@ func (s *Service) refreshNow(ctx context.Context, policy usage.RefreshPolicy, lo
 		s.mu.Unlock()
 	}
 	s.spawn(func() { s.refreshAccountsInline(s.root, skip) })
+	if err == nil {
+		s.spawn(func() { s.refreshSubscription(s.root, auth, gen, policy == usage.RefreshForce) })
+	}
 
 	var remote error
 	if err != nil {

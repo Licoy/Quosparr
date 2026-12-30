@@ -313,10 +313,21 @@ func (s *Service) switchFailureTextLocked(err error) string {
 	return lc.Text(l10n.KeyAccountsSwitchFailed) + ": " + err.Error()
 }
 
-// cacheCurrentResetCreditsLocked reuses an already fetched response, matching
-// the credential explicitly so an active-row fallback cannot cross accounts.
-// The caller holds s.mu and has validated the account epoch.
+// cacheCurrentResetCreditsLocked reuses an already fetched response.
 func (s *Service) cacheCurrentResetCreditsLocked(auth codex.Auth, credits *codexapi.ResetCreditsSnapshot) error {
+	return s.updateCurrentRowLocked(auth, func(acc codex.ManagedAccount) codex.ManagedAccount {
+		checkedAt := s.now()
+		if credits == nil {
+			return acc.ApplyResetCredits(nil, &checkedAt, "reset_credits_unavailable")
+		}
+		return cacheAccountResetCredits(acc, *credits, checkedAt)
+	})
+}
+
+// updateCurrentRowLocked edits and saves the stored row of auth, matching the
+// credential explicitly so an active-row fallback cannot cross accounts. The
+// caller holds s.mu and has validated the account epoch.
+func (s *Service) updateCurrentRowLocked(auth codex.Auth, edit func(codex.ManagedAccount) codex.ManagedAccount) error {
 	idx := s.index
 	if s.src.LoadIndex != nil {
 		loaded, err := s.src.LoadIndex()
@@ -325,24 +336,27 @@ func (s *Service) cacheCurrentResetCreditsLocked(auth codex.Auth, credits *codex
 		}
 		idx = loaded
 	}
-	for _, acc := range idx.Accounts {
-		if acc.AuthMode == codex.AuthModeAPIKey || !codex.AccountMatches(acc, auth) {
-			continue
-		}
-		checkedAt := s.now()
-		if credits == nil {
-			acc = acc.ApplyResetCredits(nil, &checkedAt, "reset_credits_unavailable")
-		} else {
-			acc = cacheAccountResetCredits(acc, *credits, checkedAt)
-		}
-		if s.src.SaveAccount != nil {
-			if err := s.src.SaveAccount(acc); err != nil {
-				return err
-			}
-		}
-		idx.Upsert(acc)
-		s.index = idx
+	acc, ok := oauthRow(idx, auth)
+	if !ok {
 		return nil
 	}
+	acc = edit(acc)
+	if s.src.SaveAccount != nil {
+		if err := s.src.SaveAccount(acc); err != nil {
+			return err
+		}
+	}
+	idx.Upsert(acc)
+	s.index = idx
 	return nil
+}
+
+// oauthRow is the ChatGPT account row auth belongs to.
+func oauthRow(idx codex.AccountIndex, auth codex.Auth) (codex.ManagedAccount, bool) {
+	for _, acc := range idx.Accounts {
+		if acc.AuthMode != codex.AuthModeAPIKey && codex.AccountMatches(acc, auth) {
+			return acc, true
+		}
+	}
+	return codex.ManagedAccount{}, false
 }

@@ -168,7 +168,7 @@ Les changements ne s’appliquent qu’après **Enregistrer le proxy**. **Tester
 
 ## Sources de données
 
-- **Quota Codex / reset credits / usage officiel** : API backend officielles ChatGPT / Codex, avec vos identifiants locaux. L’usage officiel appartient au compte actuel et peut être en retard ou révisé.
+- **Quota Codex / reset credits / date de fin d’abonnement / usage officiel** : API backend officielles ChatGPT / Codex, avec vos identifiants locaux. L’usage officiel appartient au compte actuel et peut être en retard ou révisé.
 - **Estimation du quota hebdomadaire** : non officielle, extrapolée à partir du pourcentage hebdomadaire et des Credits journaliers (1000 Credits ≈ 40 $, version `credits-usd-2026-08-26`). Seuls les Credits et pourcentages dérivés sont enregistrés dans `quota-estimate-history.json`.
 - **Coût équivalent API Codex** : journaux de session locaux valorisés avec la table intégrée `openai-builtin-2026-09-27` ; les tarifs actuels pris en charge viennent de models.dev en conservant les règles intégrées vérifiées. Les modèles inconnus ne sont pas présentés comme des coûts exacts.
 - **Usage d’abonnement Claude** : un point d’accès OAuth usage non documenté. Il ne concerne que l’abonnement Claude actuel et n’est pas présenté comme une API de facturation officielle. Ni cookies du navigateur ni facture API de la Console ; les profils Desktop sont gérés uniquement par la fonction distincte et explicitement confirmée décrite ci-dessus.

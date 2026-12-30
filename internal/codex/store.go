@@ -484,9 +484,13 @@ func (s *Store) updateMetadata(acc ManagedAccount) error {
 	if !ok {
 		return &AccountNotFoundError{ID: acc.ID}
 	}
-	// Older whole-row metadata writes must not erase a newer credit refresh.
+	// Older whole-row metadata writes must not erase a newer credit
+	// or subscription refresh.
 	if existing.ResetCredits != nil && (acc.ResetCredits == nil || existing.ResetCredits.CheckedAt.After(acc.ResetCredits.CheckedAt)) {
 		acc.ResetCredits = existing.ResetCredits
+	}
+	if existing.Subscription != nil && (acc.Subscription == nil || existing.Subscription.CheckedAt.After(acc.Subscription.CheckedAt)) {
+		acc.Subscription = existing.Subscription
 	}
 	idx.Upsert(acc)
 	return s.saveIndex(idx)

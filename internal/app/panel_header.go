@@ -42,8 +42,8 @@ func panelHeader(c *ui.Context, a *App, l l10n.Localizer, prefs store.Preference
 			return
 		}
 		codexIdentityRow(c, a, l, prefs, snap)
-		if exp := snap.Accounts.Display.SubscriptionExpiresAt; exp != nil {
-			ui.Row(c).Padding(6, 0, 0, 0).Children(func() { expiryBadge(c, l, *exp, time.Now()) })
+		if d := snap.Accounts.Display; d.SubscriptionExpiresAt != nil {
+			ui.Row(c).Padding(6, 0, 0, 0).Children(func() { expiryBadge(c, l, *d.SubscriptionExpiresAt, d.SubscriptionOfficial, time.Now()) })
 		}
 	})
 }

@@ -83,23 +83,29 @@ func expiryRemaining(l l10n.Localizer, expiresAt, now time.Time) string {
 	return runway.DurationLocalized(expiresAt.Sub(now).Seconds(), l.Language(), false)
 }
 
-// subscriptionExpiryHelp is the tooltip: the exact local expiry instant.
-func subscriptionExpiryHelp(l l10n.Localizer, expiresAt time.Time) string {
-	return l10n.Format(l.Text(l10n.KeySubscriptionExpiryLocalTime), runway.SubscriptionExpiresAt(expiresAt, l.Language(), time.Local))
+// subscriptionExpiryHelp is the tooltip: the exact local expiry instant and
+// where the date comes from.
+func subscriptionExpiryHelp(l l10n.Localizer, expiresAt time.Time, official bool) string {
+	source := l10n.KeySubscriptionSourceToken
+	if official {
+		source = l10n.KeySubscriptionSourceOfficial
+	}
+	return l10n.Format(l.Text(l10n.KeySubscriptionExpiryLocalTime), runway.SubscriptionExpiresAt(expiresAt, l.Language(), time.Local)) +
+		"\n" + l.Text(source)
 }
 
 // expiryBadge is SubscriptionExpiryBadge: a tinted status segment with a
 // countdown ring and a neutral data segment, joined by a hairline.
 // Intrinsic, non-wrapping text avoids SingleLine truncating CJK fallback
 // glyphs at a fractional measured width even when the panel has room.
-func expiryBadge(c *ui.Context, l l10n.Localizer, expiresAt, now time.Time) {
+func expiryBadge(c *ui.Context, l l10n.Localizer, expiresAt time.Time, official bool, now time.Time) {
 	t := c.Theme()
 	phase := expiryPhaseOf(expiresAt, now)
 	look := expiryLookOf(t, phase)
 	remaining := expiryRemaining(l, expiresAt, now)
 	date := runway.SubscriptionExpiresOn(expiresAt, l.Language(), time.Local)
 	dataInk := pick(!t.Dark, inkSecondary(t), ui.RGBA(255, 255, 255, 0.78))
-	ui.Row(c).Shrink(0).Radius(radiusPlate).Clip().Border(1, look.stroke).Tooltip(subscriptionExpiryHelp(l, expiresAt)).Children(func() {
+	ui.Row(c).Shrink(0).Radius(radiusPlate).Clip().Border(1, look.stroke).Tooltip(subscriptionExpiryHelp(l, expiresAt, official)).Children(func() {
 		ui.Row(c).Shrink(0).Padding(3, 7).Gap(5).AlignItems(ui.Center).Background(look.fill).Children(func() {
 			if phase == expiryExpired {
 				ui.Icon(c, icCalendarAlert).Size(10, 10).TextColor(look.foreground)

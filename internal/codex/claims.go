@@ -236,9 +236,8 @@ func isBusinessPremium(raw string) bool {
 	return strings.Contains(raw, "business") && (strings.Contains(raw, "prolite") || strings.Contains(raw, "pro-lite") || strings.Contains(raw, "premium"))
 }
 
-// projectsBillingCycle: paid ChatGPT plans renew monthly; free, API and
-// unknown plans must not get an invented future date.
-func (t Tier) projectsBillingCycle() bool {
+// paid reports a ChatGPT plan that renews, so a passed end date may be stale.
+func (t Tier) paid() bool {
 	switch t {
 	case TierPlus, TierPro100, TierPro200, TierPro500, TierBusiness, TierBusinessPremium, TierTeam, TierEnterprise, TierEdu:
 		return true
@@ -254,13 +253,15 @@ type AccountDisplay struct {
 	Username      string
 	AccountID     string
 	Tier          Tier
-	// SubscriptionExpiresAt is the billing period end from local JWT claims;
-	// a stale date on a paid plan is advanced month by month.
+	// SubscriptionExpiresAt is the end of the subscription, nil when unknown.
 	SubscriptionExpiresAt *time.Time
+	// SubscriptionOfficial is true when that date was read from the billing
+	// endpoint rather than from the claims of the local token.
+	SubscriptionOfficial bool
 }
 
 // DisplayForAuth derives the display facts of auth. quotaPlan, when known,
-// beats the plan in the tokens. now anchors billing-period projection.
+// beats the plan in the tokens. The subscription end comes from the token.
 func DisplayForAuth(auth Auth, quotaPlan string, now time.Time) AccountDisplay {
 	idc, acc := DecodeIdentityClaims(auth.Tokens.IDToken), DecodeIdentityClaims(auth.Tokens.AccessToken)
 	email := firstNonEmpty(idc.email(), acc.email())
@@ -335,35 +336,14 @@ func (c *IdentityClaims) orgName() string {
 	return c.OrganizationName
 }
 
-// ResolveSubscriptionExpiry returns raw unless it is in the past on a paid
-// tier, where a JWT that was not refreshed after renewal is advanced by whole
-// UTC calendar months to the next future period end.
+// ResolveSubscriptionExpiry returns the token's date unless it has passed on a
+// paid tier: reissued tokens keep the claim of an older billing period, so the
+// date is then unknown. It is never projected, the real renewal day may differ.
 func ResolveSubscriptionExpiry(raw *time.Time, tier Tier, now time.Time) *time.Time {
-	if raw == nil || !raw.Before(now) || !tier.projectsBillingCycle() {
-		return raw
+	if raw != nil && raw.Before(now) && tier.paid() {
+		return nil
 	}
-	projected := *raw
-	for i := 0; i < 48 && projected.Before(now); i++ {
-		next := addMonthClamped(projected)
-		if !next.After(projected) {
-			break
-		}
-		projected = next
-	}
-	return &projected
-}
-
-// addMonthClamped adds one calendar month in UTC, clamping the day to the
-// length of the target month (Jan 31 becomes Feb 28).
-func addMonthClamped(t time.Time) time.Time {
-	t = t.UTC()
-	year, month, day := t.Date()
-	first := time.Date(year, month+1, 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
-	last := time.Date(first.Year(), first.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	if day > last {
-		day = last
-	}
-	return time.Date(first.Year(), first.Month(), day, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	return raw
 }
 
 // shortenID turns "acct_123456789" into "acct_...6789"; short ids stay.

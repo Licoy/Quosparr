@@ -168,7 +168,7 @@ Changes apply only after **Save Proxy Settings**. **Test Connection** fetches th
 
 ## Data Sources
 
-- **Codex quota / reset credits / official usage**: official ChatGPT / Codex backend APIs, using your local credentials. Official usage belongs to the current account and may lag or be revised.
+- **Codex quota / reset credits / subscription end date / official usage**: official ChatGPT / Codex backend APIs, using your local credentials. Official usage belongs to the current account and may lag or be revised.
 - **Weekly quota estimate**: unofficial, extrapolated from the weekly percent and daily Credits (1000 Credits ≈ $40, version `credits-usd-2026-08-26`). Only derived Credits and percents are saved in `quota-estimate-history.json`.
 - **Codex API-equivalent cost**: local session logs priced with the built-in table `openai-builtin-2026-09-27`; supported current rates come from models.dev with verified built-in rules preserved. Unknown models are not reported as exact costs.
 - **Claude subscription usage**: an undocumented OAuth usage endpoint for the signed-in Claude subscription. It is not described as an official billing API. No browser cookies or Console API bill; Desktop profiles are managed only by the separate, explicitly confirmed feature above.

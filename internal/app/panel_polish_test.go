@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,7 +56,7 @@ func TestPanelExpiryUsesAvailableWidth(t *testing.T) {
 				applyTheme(c)
 				naturalWidth, _ = c.MeasureText(1000, ui.Span{Text: remaining, Size: fsCaption, Weight: 500, Features: "tnum"})
 				ui.Column(c).Fill().Padding(16).Children(func() {
-					ui.Row(c).Children(func() { expiryBadge(c, l, expires, now) })
+					ui.Row(c).Children(func() { expiryBadge(c, l, expires, true, now) })
 				})
 			}, 400, 100)
 			tt.SetScale(2)
@@ -67,6 +68,18 @@ func TestPanelExpiryUsesAvailableWidth(t *testing.T) {
 				t.Fatalf("countdown clipped despite available panel space: bounds=%v naturalWidth=%v found=%v", r, naturalWidth, ok)
 			}
 		})
+	}
+}
+
+func TestSubscriptionExpiryHelpNamesItsSource(t *testing.T) {
+	expires := time.Date(2027, 1, 17, 12, 0, 0, 0, time.Local)
+	for _, lang := range l10n.Languages() {
+		l := l10n.New(lang)
+		official, token := subscriptionExpiryHelp(l, expires, true), subscriptionExpiryHelp(l, expires, false)
+		if !strings.HasSuffix(official, "\n"+l.Text(l10n.KeySubscriptionSourceOfficial)) ||
+			!strings.HasSuffix(token, "\n"+l.Text(l10n.KeySubscriptionSourceToken)) || official == token {
+			t.Errorf("%s: %q / %q", lang, official, token)
+		}
 	}
 }
 

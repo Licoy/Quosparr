@@ -169,7 +169,10 @@ type Service struct {
 	switching      bool
 	accountMessage string
 	refreshingIDs  map[string]bool
-	accountsBusy   bool
+	// subscriptionRetry is when an unanswered subscription read may be
+	// repeated, by codex.MatchKey.
+	subscriptionRetry map[string]time.Time
+	accountsBusy      bool
 	// probes are the relay accounts whose balance is being probed (by id).
 	probes map[string]bool
 
@@ -232,18 +235,19 @@ func New(o Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		opts: o, src: o.Sources, root: ctx, cancel: cancel,
-		pubSig:         make(chan struct{}, 1),
-		prefs:          o.Preferences,
-		busy:           map[Section]bool{},
-		standalone:     map[uint64]accountTask{},
-		refreshingIDs:  map[string]bool{},
-		probes:         map[string]bool{},
-		detailFlight:   map[string]*flight{},
-		schedule:       NewSchedule(),
-		widgetSchedule: NewSchedule(),
-		widgetReqs:     o.WidgetRequirements,
-		progress:       usage.ProgressIdle(),
-		joinLimit:      defaultJoinLimit,
+		pubSig:            make(chan struct{}, 1),
+		prefs:             o.Preferences,
+		busy:              map[Section]bool{},
+		standalone:        map[uint64]accountTask{},
+		refreshingIDs:     map[string]bool{},
+		subscriptionRetry: map[string]time.Time{},
+		probes:            map[string]bool{},
+		detailFlight:      map[string]*flight{},
+		schedule:          NewSchedule(),
+		widgetSchedule:    NewSchedule(),
+		widgetReqs:        o.WidgetRequirements,
+		progress:          usage.ProgressIdle(),
+		joinLimit:         defaultJoinLimit,
 	}
 	s.lc = s.localizer()
 	s.geminiSchedule.RefreshCompleted(s.now(), s.refreshInterval())

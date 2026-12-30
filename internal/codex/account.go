@@ -270,6 +270,9 @@ type ManagedAccount struct {
 	LastError             string
 	CachedQuota           *CachedAccountQuota
 	ResetCredits          *CachedAccountResetCredits
+	// Subscription is the last billing reading; SubscriptionExpiresAt only
+	// mirrors the token.
+	Subscription *CachedSubscription
 	// APIBaseURL, APIModel and APIQuota describe an API relay account (an API
 	// key used against a third-party site): the normalized OpenAI-compatible
 	// base URL (ending /v1), the model written to config.toml, and the cached
@@ -532,6 +535,9 @@ func (a ManagedAccount) MarshalJSON() ([]byte, error) {
 	if a.ResetCredits != nil {
 		b.set("resetCredits", a.ResetCredits)
 	}
+	if a.Subscription != nil {
+		b.set("subscription", a.Subscription)
+	}
 	b.str("apiBaseURL", a.APIBaseURL)
 	b.str("apiModel", a.APIModel)
 	if a.APIQuota != nil {
@@ -576,6 +582,13 @@ func (a *ManagedAccount) UnmarshalJSON(data []byte) error {
 		var q apiquota.Quota
 		if err := json.Unmarshal(raw, &q); err == nil && q.Status != "" {
 			acc.APIQuota = &q
+		}
+	}
+	if raw, ok := r.raw("subscription"); ok {
+		// Also only a cache: a damaged one is read again.
+		var c CachedSubscription
+		if err := json.Unmarshal(raw, &c); err == nil {
+			acc.Subscription = &c
 		}
 	}
 	if raw, ok := r.raw("resetCredits"); ok {

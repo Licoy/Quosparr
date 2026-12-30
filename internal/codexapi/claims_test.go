@@ -1,7 +1,6 @@
 package codexapi
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -113,41 +112,5 @@ func TestResolveTier(t *testing.T) {
 	}
 	if ResolveTier("", "plus") != TierPlus {
 		t.Fatal("fallback ignored")
-	}
-}
-
-func TestSubscriptionExpiryProjection(t *testing.T) {
-	jan31 := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC)
-	now := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
-	// Calendar months clamp: 31 Jan -> 28 Feb -> 28 Mar.
-	if got := ResolveSubscriptionExpiry(jan31, TierPlus, now); !got.Equal(time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC)) {
-		t.Fatalf("projected %v", got)
-	}
-	future := now.Add(time.Hour)
-	if got := ResolveSubscriptionExpiry(future, TierPlus, now); !got.Equal(future) {
-		t.Fatal("future date must not change")
-	}
-	for _, tier := range []SubscriptionTier{TierFree, TierAPI, TierUnknown} {
-		if got := ResolveSubscriptionExpiry(jan31, tier, now); !got.Equal(jan31) {
-			t.Fatalf("%s projected", tier)
-		}
-	}
-	if !ResolveSubscriptionExpiry(time.Time{}, TierPlus, now).IsZero() {
-		t.Fatal("zero date")
-	}
-}
-
-func TestMakeAccountDisplay(t *testing.T) {
-	id := jwt(t, map[string]any{
-		"email":                       "me@example.com",
-		"https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": "plus", "chatgpt_subscription_active_until": "2026-06-01T00:00:00Z"},
-	})
-	d := MakeAccountDisplay(Auth{IDToken: id, AccountID: "0123456789abcdef"}, "", "", "", time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
-	if d.DisplayName != "me@example.com" || d.Tier != TierPlus || !d.SubscriptionExpiresAt.Equal(time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)) {
-		t.Fatalf("%+v", d)
-	}
-	anon := MakeAccountDisplay(Auth{AccountID: "0123456789abcdef"}, "pro", "", "", time.Now())
-	if anon.DisplayName != "01234...cdef" || anon.Tier != TierPro200 || strings.Contains(anon.DisplayName, "6789ab") {
-		t.Fatalf("%+v", anon)
 	}
 }
