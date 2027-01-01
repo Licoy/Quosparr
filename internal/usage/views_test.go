@@ -265,6 +265,33 @@ func TestHeatmapDualSeries(t *testing.T) {
 	}
 }
 
+func TestHeatmapFullYearGridKeepsYearToDateUsage(t *testing.T) {
+	for _, mode := range []HeatmapMode{HeatmapDaily, HeatmapWeekly, HeatmapCumulative} {
+		in := local(map[string]int64{"2026-12-31": 10, "2027-01-01": 20, "2027-01-02": 30}, mode, "2027-01-01", 1)
+		in.AllDevices = map[string]int64{"2027-12-31": 100}
+		in.FullYearGrid = true
+		h := BuildHeatmap(in)
+		if len(h.Weeks) != 53 || len(h.MonthLabels) != 12 {
+			t.Fatalf("%s: %d weeks, %d months", mode, len(h.Weeks), len(h.MonthLabels))
+		}
+		for i, label := range h.MonthLabels {
+			if label.Month != i+1 || (i > 0 && label.WeekIndex <= h.MonthLabels[i-1].WeekIndex) {
+				t.Fatalf("%s: month labels %+v", mode, h.MonthLabels)
+			}
+		}
+		days := inRange(h)
+		if len(days) != 1 || days[0].DayKey != "2027-01-01" || days[0].Tokens != 20 || days[0].Level != 1 ||
+			h.TotalTokens != 20 || h.TotalLocal != 20 || h.HasAllDevicesData {
+			t.Fatalf("%s: in range %+v, total %d, local %d, official %d", mode, days, h.TotalTokens, h.TotalLocal, h.TotalAllDevices)
+		}
+		for _, key := range []string{"2026-12-31", "2027-01-02", "2027-12-31"} {
+			if c := cellFor(h, key); c == nil || c.InRange || c.Level != 0 || c.Tokens != 0 || c.LocalTokens != 0 || c.AllDevicesTokens != 0 {
+				t.Fatalf("%s: expected placeholder for %s, got %+v", mode, key, c)
+			}
+		}
+	}
+}
+
 func TestHeatmapMonthLabels(t *testing.T) {
 	h := BuildHeatmap(local(nil, HeatmapDaily, "2026-03-20", 1))
 	var months []int

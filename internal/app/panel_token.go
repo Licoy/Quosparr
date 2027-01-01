@@ -17,7 +17,7 @@ const heatmapWeekStart = 1
 // Layout of the grid, from HeatmapLayoutMetrics.
 const (
 	heatMaxGrid   float32 = 364
-	heatMinCell   float32 = 5
+	heatMinCell   float32 = 4
 	heatMaxCell   float32 = 11
 	heatSpacing   float32 = 2
 	heatLabelGap  float32 = 6
@@ -164,6 +164,7 @@ func panelChart(c *ui.Context, l l10n.Localizer, style store.ChartStyle, provide
 	}
 	input := usage.HeatmapInput{AllDevices: heat.AllDevices, Local: heat.Local, Mode: st.mode(), Now: at, FirstWeekday: heatmapWeekStart, Loc: loc}
 	if style == store.ChartStyleHeatmap {
+		input.FullYearGrid = true
 		grid := usage.BuildHeatmap(input)
 		if len(grid.Weeks) == 0 {
 			sectionEmptyKey(c, l, refreshing, l10n.KeyHeatmapEmpty)
@@ -191,18 +192,18 @@ func heatCellSize(width float32, weeks int) float32 {
 
 func heatLevelColor(t *ui.Theme, cell usage.HeatmapCell) ui.Color {
 	if !cell.InRange {
-		return mono(t, 0.018, 0.018)
+		return mono(t, 0.045, 0.055)
 	}
 	accent := t.Accent
 	switch min(4, max(0, cell.Level)) {
 	case 0:
-		return mono(t, 0.022, 0.022)
+		return mono(t, 0.08, 0.09)
 	case 1:
-		return accent.Alpha(0.28)
+		return accent.Alpha(0.42)
 	case 2:
-		return accent.Alpha(0.45)
+		return accent.Alpha(0.58)
 	case 3:
-		return accent.Alpha(0.68)
+		return accent.Alpha(0.75)
 	}
 	return accent.Alpha(0.92)
 }
@@ -218,8 +219,10 @@ func panelHeatmap(c *ui.Context, l l10n.Localizer, grid usage.HeatmapSnapshot, p
 			for _, week := range grid.Weeks {
 				ui.Column(c).Gap(heatSpacing).Children(func() {
 					for _, day := range week {
-						box := ui.Box(c.Key(day.DayKey)).Size(cell, cell).Radius(corner).Background(heatLevelColor(t, day)).Label(day.DayKey)
-						chartHoverTip(c, box, heatTooltip(l, provider, day.DayKey, day.Tokens, day.AllDevicesTokens, day.LocalTokens))
+						box := ui.Box(c.Key(day.DayKey)).Size(cell, cell).Radius(corner).Background(heatLevelColor(t, day))
+						if day.InRange {
+							chartHoverTip(c, box.Label(day.DayKey), heatTooltip(l, provider, day.DayKey, day.Tokens, day.AllDevicesTokens, day.LocalTokens))
+						}
 					}
 				})
 			}

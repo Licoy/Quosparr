@@ -69,8 +69,8 @@ type HeatmapMonthLabel struct {
 	Month     int
 }
 
-// HeatmapSnapshot is a year-to-date grid: columns are weeks of seven cells
-// starting at the calendar's first weekday.
+// HeatmapSnapshot holds year-to-date usage in columns of seven cells
+// starting at the calendar's first weekday. Only InRange cells carry usage.
 type HeatmapSnapshot struct {
 	Mode              HeatmapMode
 	Weeks             [][]HeatmapCell
@@ -94,6 +94,9 @@ type HeatmapInput struct {
 	// FirstWeekday is 1 (Sunday) to 7 (Saturday); out-of-range values clamp.
 	FirstWeekday int
 	Loc          *time.Location
+	// FullYearGrid extends the grid and month labels through December without
+	// extending the usage window or changing line and bar charts.
+	FullYearGrid bool
 }
 
 // BuildHeatmap builds the year-to-date grid. Intensity follows the all-devices
@@ -105,7 +108,11 @@ func BuildHeatmap(in HeatmapInput) HeatmapSnapshot {
 	yearStart := cal.dateFrom(year, 1, 1)
 
 	gridStart := cal.startOfWeek(yearStart)
-	gridEnd := cal.endOfWeek(today)
+	displayEnd := today
+	if in.FullYearGrid {
+		displayEnd = cal.dateFrom(year, 12, 31)
+	}
+	gridEnd := cal.endOfWeek(displayEnd)
 	dayKeys := orderedDayKeys(cal, yearStart, today)
 	allDaily := clippedDaily(dayKeys, in.AllDevices)
 	localDaily := clippedDaily(dayKeys, in.Local)
@@ -134,14 +141,15 @@ func BuildHeatmap(in HeatmapInput) HeatmapSnapshot {
 		for offset := 0; offset < 7; offset++ {
 			date := cal.addDays(cursor, offset)
 			key := cal.dayString(date)
-			inRange := !date.Before(yearStart) && !date.After(today)
+			started := !date.Before(yearStart)
+			inRange := started && !date.After(today)
 			cell := HeatmapCell{DayKey: key, Date: date, InRange: inRange}
 			if inRange {
 				cell.AllDevicesTokens, cell.LocalTokens = allDaily[key], localDaily[key]
 				cell.Tokens, cell.Level = primary[key], levels[key]
-				if columnMonth == 0 {
-					_, columnMonth, _ = cal.ymd(date)
-				}
+			}
+			if columnMonth == 0 && started && !date.After(displayEnd) {
+				_, columnMonth, _ = cal.ymd(date)
 			}
 			column = append(column, cell)
 		}
